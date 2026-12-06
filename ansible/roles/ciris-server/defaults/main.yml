@@ -105,5 +105,6 @@ ciris_server_identity_gate:
   reticulum_x25519_pubkey_hex: "cdcb0cb3f74eb45401c1d72271e84cc5c4bd84a7d5acc0db9741923c9b0f1b7f"
   reticulum_ed25519_pubkey_hex: "dc539bfd27bcd1727377ae8dedbeef31eca73c8a3acf953c758d19db4ba7c8f4"
   destination_hash_hex: "f57765610245730c77036f1322195343"
-# Owner of canonical-1 (identity_key_id from the claim). Empty = not checked.
-ciris_server_expected_owner: ""
+# Owner of canonical-1 (identity_key_id of the 2026-12-06 federation-scope
+# claim). Empty = not checked.
+ciris_server_expected_owner: "urn:ietf:params:oauth:ckt:sha-256:fzQU7Mas2h9G-CUMG7L26u6on1iJwQcgFFntKfkbrCw"
