@@ -42,6 +42,64 @@
         - ciris_server_wheel | length == 0
         - ciris_server_pypi.status == 404
 
+    # ── 0.6 genesis preconditions ── nothing below may wipe the canonical unless
+    # a verified OFFLINE final backup exists and the seat files are at hand.
+    # On 0.6+, a fresh wipe outside the genesis stage would MINT a new identity.
+    - name: FAIL — ciris_server_fresh on 0.6+ outside the genesis stage
+      ansible.builtin.fail:
+        msg: >-
+          ciris_server_fresh=true on {{ ciris_server_version }} would wipe the seated
+          canonical and mint a new identity. Only -e ciris_server_stage=genesis may wipe.
+      when:
+        - ciris_server_fresh | bool
+        - ciris_server_version is version('0.6.0', '>=')
+        - ciris_server_stage != 'genesis'
+
+    - name: Genesis preconditions
+      when: ciris_server_stage == 'genesis'
+      block:
+        - name: FAIL — genesis needs fresh, seat files and the final backup
+          ansible.builtin.assert:
+            that:
+              - ciris_server_fresh | bool
+              - ciris_server_version is version('0.6.0', '>=')
+              - ciris_server_seat_dir | length > 0
+              - ciris_server_seat_sha256 | length > 0
+              - ciris_server_genesis_backup is match('^/data/backups/ciris-genesis-final-[0-9TZ]+$')
+            fail_msg: >-
+              genesis needs -e ciris_server_fresh=true -e ciris_server_seat_dir=<dir>
+              -e ciris_server_seat_sha256=<manifest> -e ciris_server_genesis_backup=/data/backups/ciris-genesis-final-<ts>
+
+        - name: Genesis — seat files present and matching the manifest on the controller
+          ansible.builtin.command: sha256sum -c --quiet {{ ciris_server_seat_sha256 }}
+          args:
+            chdir: "{{ ciris_server_seat_dir }}"
+          delegate_to: localhost
+          become: false
+          changed_when: false
+
+        - name: Genesis — ciris-server must be stopped (the backup was taken offline)
+          ansible.builtin.command: docker inspect -f '{% raw %}{{.State.Running}}{% endraw %}' ciris-server
+          register: ciris_server_running
+          changed_when: false
+          failed_when: ciris_server_running.stdout | trim != 'false'
+
+        - name: Genesis — final backup is offline, complete and verifies
+          ansible.builtin.shell: |
+            set -e
+            cd {{ ciris_server_genesis_backup }}
+            grep -q '^mode=offline ' meta/info.txt
+            test -s data/ciris_engine.db
+            test -d identity
+            ls trace-harvest-*.db >/dev/null
+            sha256sum -c --quiet SHA256SUMS
+            # nothing written to the live home after the backup was taken
+            newer=$(find {{ ciris_server_data_dir }}/data {{ ciris_server_data_dir }}/identity -newer meta/info.txt -type f | head -3)
+            [ -z "$newer" ] || { echo "written after backup: $newer" >&2; exit 1; }
+          args:
+            executable: /bin/bash
+          changed_when: false
+
     # Backup existing data + identity before any upgrade (runbook §2 "do NOT skip").
     # No-op on first deploy (no source). Idempotent: backups carry their own bak suffix
     # and won't overwrite each other beyond the most recent.
@@ -145,10 +203,44 @@
         - { path: "{{ ciris_server_data_dir }}", owner: "1000", group: "1000", mode: "0755" }
         - { path: "{{ ciris_server_data_dir }}/identity", owner: "1000", group: "1000", mode: "0700" }
 
-    # Per BRIDGE_SEED_MESH.md: this role is now a FRESH-MINT flow. The
-    # lens-steward seed-staging tasks (Ed25519 + ML-DSA-65 + RNS adoption from
-    # the retired CIRISLens keyring) are gone — the wheel mints its own hybrid
-    # identity under --key-id ciris-canonical-1 on a wiped home.
+    # 0.6 genesis: install the canonical-1 seat (raw bytes, 0600, uid 1000) into
+    # the wiped home. The node adopts them on first boot (ed25519.seed becomes
+    # ed25519.seed.migrated). Never logged.
+    - name: Genesis — install the five seat files
+      ansible.builtin.copy:
+        src: "{{ ciris_server_seat_dir }}/{{ item }}"
+        dest: "{{ ciris_server_data_dir }}/identity/{{ item }}"
+        owner: "1000"
+        group: "1000"
+        mode: "0600"
+      loop: "{{ ciris_server_seat_files }}"
+      no_log: true
+      when: ciris_server_stage == 'genesis'
+
+    - name: Genesis — seat files verify on the host
+      ansible.builtin.shell: |
+        set -e
+        sed 's#  #  {{ ciris_server_data_dir }}/identity/#' > /root/.seat.sha256
+        sha256sum -c --quiet /root/.seat.sha256; rm -f /root/.seat.sha256
+      args:
+        executable: /bin/bash
+        stdin: "{{ lookup('file', ciris_server_seat_sha256) }}"
+      changed_when: false
+      when: ciris_server_stage == 'genesis'
+
+    # 0.6+: a missing identity file is minted silently = a different identity.
+    # Refuse to start unless every one is there (ed25519 in either form).
+    - name: Identity files present (0.6+, fail closed)
+      ansible.builtin.shell: |
+        cd {{ ciris_server_data_dir }}/identity || exit 1
+        for f in ml_dsa_65.seed transit.xwing.seed transit.xwing.seed.onion-hop reticulum.identity; do
+          [ -s "$f" ] || { echo "missing $f"; exit 1; }
+        done
+        [ -s ed25519.seed ] || [ -s ed25519.seed.migrated ] || { echo "missing ed25519.seed(.migrated)"; exit 1; }
+      args:
+        executable: /bin/bash
+      changed_when: false
+      when: ciris_server_version is version('0.6.0', '>=')
 
     # One-off local wheel instead of PyPI (ciris_server_wheel in defaults).
     - name: Local wheel — check name, version and sha256 on the controller
@@ -226,6 +318,7 @@
       notify: Restart CIRISServer
 
     - name: Open Reticulum transport port (UDP + TCP)
+      when: ciris_server_stage != 'genesis'
       community.general.ufw:
         rule: allow
         port: "{{ ciris_server_reticulum_port }}"
@@ -233,6 +326,13 @@
       loop:
         - udp
         - tcp
+
+    - name: Open the second NAT observer port (UDP, dial port + 1; edge 45.3)
+      when: ciris_server_stage != 'genesis'
+      community.general.ufw:
+        rule: allow
+        port: "{{ ciris_server_second_observer_port }}"
+        proto: udp
 
     # Docker would otherwise build on whatever python:3.12-slim is cached, and
     # reuse every layer above it, so a trust-store fix in the base never lands.
@@ -320,13 +420,68 @@
             docker inspect ciris-server --format '{% raw %}{{.State.Status}} restarts={{.RestartCount}}{% endraw %}'
       when: ciris_server_identity.status != 200
 
+    # 0.6.0 no longer serves /lens/api/v1/scores (404).
     - name: Smoke probe — /lens/api/v1/scores returns 200
+      when: ciris_server_version is version('0.6.0', '<')
       ansible.builtin.uri:
         url: "http://localhost:{{ ciris_server_read_port }}/lens/api/v1/scores"
         return_content: false
         status_code: [200]
       retries: 3
       delay: 3
+
+    # 0.6+ identity gate: the six public values of the seat, as the node reports
+    # the keys it actually loaded. keys_in_use is null until the mesh starts.
+    - name: Identity gate — read /v1/federation/identity
+      when: ciris_server_version is version('0.6.0', '>=')
+      ansible.builtin.uri:
+        url: "http://localhost:{{ ciris_server_read_port }}/v1/federation/identity"
+        return_content: true
+      register: ciris_server_fedid
+      retries: 40
+      delay: 3
+      until: >-
+        ciris_server_fedid.status == 200 and
+        ((ciris_server_fedid.content | from_json).data | default(ciris_server_fedid.content | from_json)).keys_in_use
+
+    - name: FAIL — identity gate (node is NOT the canonical-1 seat)
+      when: ciris_server_version is version('0.6.0', '>=')
+      vars:
+        _d: "{{ (ciris_server_fedid.content | from_json).data | default(ciris_server_fedid.content | from_json) }}"
+        _got: "{{ _d.keys_in_use | combine({'signer_key_id': _d.signer_key_id}) }}"
+      ansible.builtin.assert:
+        that: >-
+          (ciris_server_identity_gate | dict2items | map(attribute='key') | map('extract', _got) | list)
+          == (ciris_server_identity_gate | dict2items | map(attribute='value') | list)
+        fail_msg: |
+          IDENTITY GATE FAILED — stop, do not open ports or claim.
+          {% for k, v in ciris_server_identity_gate.items() %}
+          {{ 'PASS' if _got[k] | default('') == v else 'FAIL' }} {{ k }}: got {{ _got[k] | default('?') }}
+          {% endfor %}
+        success_msg: "identity gate 6/6 PASS"
+
+    - name: Identity log evidence (0.6+) — adopted, not minted; own route kept
+      when: ciris_server_version is version('0.6.0', '>=')
+      ansible.builtin.shell: |
+        L=$(docker logs ciris-server 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+        bad=0
+        for m in "minted ML-DSA-65 federation seed" "mesh: no own route in force; publishing one" "mesh: own route published (publish_bind)"; do
+          echo "$L" | grep -qF "$m" && { echo "MUST NOT: $m"; bad=1; }
+        done
+        echo "$L" | grep -qF "mesh: own route in force, kept" || { echo "MUST: mesh: own route in force, kept"; bad=1; }
+        {% if ciris_server_stage == 'genesis' %}
+        for m in "adopted existing federation seed into the sealed keystore (key_id preserved)" "adopted existing ML-DSA-65 federation seed (hybrid PQC)"; do
+          echo "$L" | grep -qF "$m" || { echo "MUST: $m"; bad=1; }
+        done
+        {% endif %}
+        exit $bad
+      args:
+        executable: /bin/bash
+      register: ciris_server_logcheck
+      retries: 20
+      delay: 6
+      until: ciris_server_logcheck.rc == 0
+      changed_when: false
 
     # The canonical must be ANNOUNCED: its owner-binding at cohort_scope
     # `federation`, not `self`. Unannounced, edge (#682) withholds its KEX
@@ -371,8 +526,35 @@
           The node could not evaluate its announce state; read docker logs ciris-server.
           {% endif %}
       when: >-
+        ciris_server_stage != 'genesis' and
         ciris_server_announce != 'announced' and
         (ciris_server_announce != 'ABSENT' or ciris_server_version is version('0.5.230', '>='))
+
+    - name: FAIL — genesis boot is not an unowned seated canonical
+      ansible.builtin.fail:
+        msg: 'genesis: canonical_announce = "{{ ciris_server_announce }}", want "unowned" before the claim.'
+      when: ciris_server_stage == 'genesis' and ciris_server_announce != 'unowned'
+
+    - name: Owner check — owned-nodes names the expected owner, self announced
+      when: ciris_server_expected_owner | length > 0 and ciris_server_stage != 'genesis'
+      block:
+        # owned-nodes is loopback-only INSIDE the container (a request via the
+        # published port arrives from the docker bridge and gets 403).
+        - name: Read /v1/setup/owned-nodes (from inside the container)
+          ansible.builtin.command: >-
+            docker exec ciris-server python3 -c
+            "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:{{ ciris_server_read_port }}/v1/setup/owned-nodes',timeout=10).read().decode())"
+          register: ciris_server_owned
+          changed_when: false
+
+        - name: FAIL — wrong owner or self not announced
+          vars:
+            _o: "{{ ciris_server_owned.stdout | from_json }}"
+          ansible.builtin.assert:
+            that:
+              - _o.owner == ciris_server_expected_owner
+              - _o.nodes | selectattr('is_self') | selectattr('announced') | list | length == 1
+            fail_msg: "owned-nodes: owner={{ _o.owner }} nodes={{ _o.nodes }}"
 
     - name: WARN — announce state UNKNOWN on this release (field ships in 0.5.230)
       ansible.builtin.debug:
@@ -384,11 +566,11 @@
 
     # Surface ownership-claim banner if this is an unclaimed/fresh boot.
     # The PIN is one-shot console/log only — never served over HTTP (runbook §7).
-    - name: Capture OWNERSHIP UNCLAIMED banner + NodeCode + PIN (if present)
+    - name: Capture the NodeCode if the node is unclaimed
       ansible.builtin.shell: |
-        docker logs ciris-server 2>&1 \
-          | grep -E "OWNERSHIP UNCLAIMED|NodeCode|claim PIN|claim_pin" \
-          | tail -8 || true
+        # NodeCode only. The claim PIN stays in its 0600 file and is never printed.
+        docker logs ciris-server 2>&1 | sed 's/\x1b\[[0-9;]*m//g' \
+          | grep -oE "CIRIS-V1-[A-Z0-9-]+" | tail -1 || true
       register: ownership_banner
       changed_when: false
 
@@ -403,7 +585,8 @@
           canonical_announce = {{ ciris_server_announce }}{{ ' (UNKNOWN before 0.5.230)' if ciris_server_announce == 'ABSENT' else '' }}
 
           {% if ownership_banner.stdout | length > 0 %}
-          Ownership banner (founder claim — NodeCode + PIN are one-shot, console only):
+          UNCLAIMED. NodeCode (public) below; the one-time PIN is only in
+          {{ ciris_server_data_dir }}/claim_pin (0600) — never print it.
           {{ ownership_banner.stdout | indent(4) }}
           {% else %}
           (No OWNERSHIP UNCLAIMED banner — node already owned or banner already scrolled off.)
