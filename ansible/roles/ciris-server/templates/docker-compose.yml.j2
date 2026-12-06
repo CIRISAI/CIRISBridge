@@ -12,6 +12,11 @@ services:
       dockerfile: Dockerfile
     image: {{ ciris_server_image_tag }}
     container_name: ciris-server
+{% if ciris_server_stage == 'genesis' %}
+    # GENESIS gate boot: dial nobody until the identity gate passes and the
+    # owner claim is done. The next normal deploy drops this.
+    command: ["--bootstrap", "none"]
+{% endif %}
     restart: unless-stopped
     # Unbounded json-file logs are a disk-fill path, and on this node a full
     # disk fail-safe demotes ciris-server out of its federation role
@@ -63,12 +68,22 @@ services:
       # Mount target matches --home flag in the Dockerfile.
       - {{ ciris_server_data_dir }}:{{ ciris_server_home }}
     ports:
+{% if ciris_server_stage == 'genesis' %}
+      # GENESIS: POST /v1/setup/root is served on the read port and is guarded
+      # only by the claim PIN, so the read API is loopback-only and no transport
+      # port is published until the claim is done. (Docker-published ports
+      # bypass ufw, so this binding, not ufw, is what keeps it closed.)
+      - "127.0.0.1:{{ ciris_server_read_port }}:{{ ciris_server_read_port }}"
+{% else %}
       # Read API (HTTP, net.listen_addr + 1) — bound 0.0.0.0 so remote agents
       # can hit /v1/auth/device/claim directly without going through Caddy.
       - "{{ ciris_server_read_port }}:{{ ciris_server_read_port }}"
       # Reticulum transport (net.listen_addr) — public so federation peers reach it.
       - "{{ ciris_server_reticulum_port }}:{{ ciris_server_reticulum_port }}/udp"
       - "{{ ciris_server_reticulum_port }}:{{ ciris_server_reticulum_port }}/tcp"
+      # Second NAT observer (edge 45.3, UDP only), dial port + 1.
+      - "{{ ciris_server_second_observer_port }}:{{ ciris_server_second_observer_port }}/udp"
+{% endif %}
     networks:
       - cirislens   # shared with caddy + ciris-status for the read-API + mesh DNS
     # No healthcheck: python:3.12-slim has no curl/wget/bash. Liveness is verified

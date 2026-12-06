@@ -4,7 +4,7 @@
 # Wheel: pip install ciris-server==<version> on python:3.12-slim.
 # Runbook: ../CIRISServer/FSD/LENS_TO_SERVER_MIGRATION.md
 
-ciris_server_version: "0.5.251"
+ciris_server_version: "0.6.0"
 ciris_server_image_tag: "ciris-server:{{ ciris_server_version }}"
 
 # Log filter override. Empty = RUST_LOG unset, so the binary's own EnvFilter
@@ -49,6 +49,11 @@ ciris_server_key_id: ciris-canonical-1
 
 # Reticulum transport port (UDP+TCP). Read API binds net.listen_addr + 1 = :4243.
 ciris_server_reticulum_port: 4242
+# Edge 45.3 (server 0.5.255+): second NAT observer, served by the genesis
+# bundle's serve nodes (the canonical) on UDP at the dial port + 1. Edge
+# derives it from the signed dial (`second_observer_of`), so it must stay
+# reticulum_port + 1.
+ciris_server_second_observer_port: "{{ ciris_server_reticulum_port | int + 1 }}"
 ciris_server_read_port: 4243
 
 # Default to NEVER wipe on redeploy — identity must persist byte-identically across
@@ -65,3 +70,41 @@ ciris_server_bak_retain: 2
 # as a Reticulum relay only. Mirrors the value baked into the wheel; the deploy
 # asserts against it rather than letting the node silently demote itself.
 ciris_server_lens_store_min_gib: 5
+
+# ── 0.6 genesis (one time: wire break, fresh mesh) ──────────────────────────
+# 0.6.0 adopts the canonical-1 seat baked into persist v62.1.0's genesis bundle.
+# The node MINTS SILENTLY when an identity file is missing, which yields a
+# different identity, so the seat files are installed by the role and the boot
+# is gated on the public values below before any port opens.
+#   ciris_server_stage: ""        normal deploy (asserts identity, gate, announced)
+#                       "genesis" requires ciris_server_fresh=true, a verified
+#                                 OFFLINE final backup, and the seat files; boots
+#                                 --bootstrap none with the read API on loopback
+#                                 only and no transport ports, then stops for the
+#                                 owner claim (federation scope, over an SSH tunnel).
+ciris_server_stage: ""
+# Controller dir holding the five seat files (keep it in RAM, e.g. /dev/shm),
+# and a sha256sum manifest of them. Never commit, pass with -e.
+ciris_server_seat_dir: ""
+ciris_server_seat_sha256: ""
+# Host path of the final offline backup (backup.sh offline final + harvest.sh).
+ciris_server_genesis_backup: ""
+ciris_server_seat_files:
+  - ed25519.seed
+  - ml_dsa_65.seed
+  - transit.xwing.seed
+  - transit.xwing.seed.onion-hop
+  - reticulum.identity
+# Public values of the canonical-1 seat (persist v62.1.0 baked seat binding).
+# Read from GET /v1/federation/identity (NOT /v1/trust-root/transit-row, which
+# returns the baked row whatever keys are on disk).
+ciris_server_identity_gate:
+  signer_key_id: "urn:ietf:params:oauth:ckt:sha-256:IiG-eTvirkDbYiqa-tuv3MxShjEDJen7FQMkiItujzQ"
+  transit_xwing_pubkey_sha256: "f6aeb89fba94f08cf4f7b8524e8cdc52176dda4ba3e2c1871bd7247a8b0ec7a0"
+  onion_hop_xwing_pubkey_sha256: "3ace810fc4f1cf45647971cbd7561504b8c5708a27096637ec2035296c467ccf"
+  reticulum_x25519_pubkey_hex: "cdcb0cb3f74eb45401c1d72271e84cc5c4bd84a7d5acc0db9741923c9b0f1b7f"
+  reticulum_ed25519_pubkey_hex: "dc539bfd27bcd1727377ae8dedbeef31eca73c8a3acf953c758d19db4ba7c8f4"
+  destination_hash_hex: "f57765610245730c77036f1322195343"
+# Owner of canonical-1 (identity_key_id of the 2026-12-06 federation-scope
+# claim). Empty = not checked.
+ciris_server_expected_owner: "urn:ietf:params:oauth:ckt:sha-256:fzQU7Mas2h9G-CUMG7L26u6on1iJwQcgFFntKfkbrCw"
