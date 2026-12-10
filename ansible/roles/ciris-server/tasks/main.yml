@@ -308,14 +308,15 @@
         src: Dockerfile.j2
         dest: "{{ ciris_server_build_dir }}/Dockerfile"
         mode: "0644"
-      notify: Restart CIRISServer
 
     - name: Template docker-compose.yml (zero-env)
       ansible.builtin.template:
         src: docker-compose.yml.j2
         dest: "{{ ciris_server_build_dir }}/docker-compose.yml"
         mode: "0644"
-      notify: Restart CIRISServer
+      # No restart handler: "Start CIRISServer" below builds and recreates on
+      # any change, and the gates then read that container. A handler would run
+      # after the gates and recreate the node unchecked (seen on the 0.6.4 roll).
 
     - name: Open Reticulum transport port (UDP + TCP)
       when: ciris_server_stage != 'genesis'
