@@ -308,14 +308,15 @@
         src: Dockerfile.j2
         dest: "{{ ciris_server_build_dir }}/Dockerfile"
         mode: "0644"
-      notify: Restart CIRISServer
 
     - name: Template docker-compose.yml (zero-env)
       ansible.builtin.template:
         src: docker-compose.yml.j2
         dest: "{{ ciris_server_build_dir }}/docker-compose.yml"
         mode: "0644"
-      notify: Restart CIRISServer
+      # No restart handler: "Start CIRISServer" below builds and recreates on
+      # any change, and the gates then read that container. A handler would run
+      # after the gates and recreate the node unchecked (seen on the 0.6.4 roll).
 
     - name: Open Reticulum transport port (UDP + TCP)
       when: ciris_server_stage != 'genesis'
@@ -481,6 +482,38 @@
       retries: 20
       delay: 6
       until: ciris_server_logcheck.rc == 0
+      changed_when: false
+
+    # 0.6.6+: the replication limits the role set are the ones in force, and
+    # the node serves a direct-link facilitator on UDP beside its listener
+    # (its listen port and the next one).
+    - name: Boot log evidence (0.6.6+) — replication limits, facilitator
+      when: ciris_server_version is version('0.6.6', '>=')
+      ansible.builtin.shell: |
+        L=$(docker logs ciris-server 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+        bad=0
+        {% if ciris_server_mesh_max_withheld and ciris_server_mesh_reask_max_interval_ms %}
+        m="max_withheld={{ ciris_server_mesh_max_withheld }} reask_max_interval_ms={{ ciris_server_mesh_reask_max_interval_ms }} from_settings=true"
+        echo "$L" | grep -F "mesh: replication limits" | grep -qF "$m" || { echo "MUST: mesh: replication limits ... $m"; bad=1; }
+        {% endif %}
+        {% if ciris_server_mesh_dial_announced %}
+        echo "$L" | grep -F "mesh: replication limits" | grep -qF "dial_from_settings=true" || { echo "MUST: mesh: replication limits ... dial_from_settings=true"; bad=1; }
+        {% endif %}
+        {% if ciris_server_mesh_reask_min_interval_ms %}
+        m="reask_min_interval_ms={{ ciris_server_mesh_reask_min_interval_ms }}"
+        echo "$L" | grep -F "mesh: replication limits" | grep -qF "$m" || { echo "MUST: mesh: replication limits ... $m"; bad=1; }
+        {% endif %}
+        m="serve_facilitator=Some({{ ciris_server_reticulum_port }})"
+        echo "$L" | grep -qF "$m" || { echo "MUST: $m"; bad=1; }
+        n=$(echo "$L" | grep -cF "direct link: facilitator listening (udp)")
+        [ "$n" -ge 2 ] || { echo "MUST: direct link: facilitator listening (udp) x2, got $n"; bad=1; }
+        exit $bad
+      args:
+        executable: /bin/bash
+      register: ciris_server_bootcheck
+      retries: 20
+      delay: 6
+      until: ciris_server_bootcheck.rc == 0
       changed_when: false
 
     # The canonical must be ANNOUNCED: its owner-binding at cohort_scope
