@@ -53,13 +53,13 @@
     url: "{{ registry_node_wheel_url }}"
     dest: "{{ registry_node_build_dir }}/{{ registry_node_wheel_url | basename }}"
     checksum: "sha256:{{ registry_node_wheel_sha256 }}"
-    mode: "0644"
+    mode: "0640"
 
 - name: Template Dockerfile and compose
   ansible.builtin.template:
     src: "{{ item }}.j2"
     dest: "{{ registry_node_build_dir }}/{{ item }}"
-    mode: "0644"
+    mode: "0640"
   loop:
     - Dockerfile
     - docker-compose.yml
