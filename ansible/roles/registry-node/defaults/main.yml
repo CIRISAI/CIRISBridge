@@ -1,0 +1,42 @@
+---
+# registry-node — a ciris-server node on each registry host (registry-us,
+# registry-eu), staged BESIDE the old CIRISRegistry. It serves the registry
+# read routes from server 0.7.0+ (CIRIS_REGISTRY_BUILDS=1) and later takes the
+# canonical-2 / canonical-3 seats in the ceremony.
+#
+# Staging only. This role never touches the old registry, its postgres, its
+# watchtower, Caddy or DNS: moving traffic is the switch, a separate go.
+#
+# Unlike the ciris-server role (canonical-1, adopted seat files), this node
+# MINTS its own keys at first boot. The home is never wiped by this role; a
+# new key would be a new node and void any seat the ceremony gave it.
+
+registry_node_version: "0.7.0"
+# PyPI manylinux_2_39 x86_64 wheel of the tag (v0.7.0 = f0e64c11). The host
+# downloads it and get_url refuses it unless the sha256 matches.
+registry_node_wheel_url: "https://files.pythonhosted.org/packages/36/ce/eca600d6b2c16fe592b086e43db1f6573a7dca4545dc3fad4297871869be/ciris_server-0.7.0-cp310-abi3-manylinux_2_39_x86_64.whl"
+registry_node_wheel_sha256: "fb2954b816e37989dfb628c1e90c0acdeaf2138fb91ec38423efc9a3c75dcb0a"
+registry_node_image_tag: "ciris-server:{{ registry_node_version }}"
+
+# Host paths. /data is on the instance's root disk (durable on Vultr and
+# Hetzner). The home holds the node's own sealed keys: back it up.
+registry_node_data_dir: /data/cirisserver
+registry_node_build_dir: /opt/ciris/server
+registry_node_backup_dir: /data/backups
+registry_node_home: /var/lib/ciris
+# On-disk keystore alias (host_vars). The wire identity adds the key fp.
+registry_node_key_id: ""
+
+# Mesh. The read API binds the --listen IP at port + 1 (TCP); it is
+# published on host loopback only, and reached by Caddy over the `ciris`
+# docker network at the switch. 4243/udp is the second NAT observer that a
+# genesis serve node answers; opened now so the seat needs no port change.
+registry_node_mesh_port: 4242
+registry_node_read_port: 4243
+
+# Limits per node: 2 GB, 2 cores.
+registry_node_mem_limit: 2048m
+registry_node_cpus: "2.0"
+
+# Docker network shared with ciris-caddy on these hosts (CIRISCore-made).
+registry_node_network: ciris

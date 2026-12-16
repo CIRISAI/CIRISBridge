@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+
+# Fresh Debian ca-certificates (native-tls clients trust the system bundle).
+RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# The wheel was fetched on the host by get_url with its sha256 checked.
+COPY {{ registry_node_wheel_file }} /tmp/
+RUN pip install --no-cache-dir /tmp/{{ registry_node_wheel_file }} && rm /tmp/*.whl
+
+RUN useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin ciris
+USER 1000:1000
+
+ENTRYPOINT ["ciris-server", "--home", "{{ registry_node_home }}", "--key-id", "{{ registry_node_key_id }}", "--listen", "0.0.0.0:{{ registry_node_mesh_port }}"]

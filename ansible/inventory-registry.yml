@@ -1,0 +1,18 @@
+# Registry hosts (CIRISCore-provisioned; the bridge runs the registry-node
+# role on them). Kept OUT of inventory/ on purpose:
+# ansible.cfg loads that whole directory by default, and these hosts must not
+# receive the bridge's site.yml roles (scheduler, billing, ...).
+# Usage: ansible-playbook -i inventory-registry.yml playbooks/registry-node.yml
+all:
+  children:
+    registry_nodes:
+      hosts:
+        registry-us:
+          ansible_host: 207.148.13.157
+          registry_node_key_id: ciris-registry-us
+        registry-eu:
+          ansible_host: 91.99.150.121
+          registry_node_key_id: ciris-registry-eu
+      vars:
+        ansible_user: root
+        ansible_ssh_private_key_file: ~/.ciris_bridge_keys/cirisbridge_ed25519

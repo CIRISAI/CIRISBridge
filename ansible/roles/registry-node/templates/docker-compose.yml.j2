@@ -1,0 +1,41 @@
+# ciris-server {{ registry_node_version }} as a registry node (bridge role
+# registry-node). Staged beside the old ciris-registry; Caddy does not route
+# to it until the switch.
+services:
+  ciris-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: {{ registry_node_image_tag }}
+    container_name: ciris-server
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+    mem_limit: {{ registry_node_mem_limit }}
+    cpus: {{ registry_node_cpus }}
+    environment:
+      CIRIS_ENVIRONMENT: "production"
+      # Mounts the registry read routes (builds, manifests, revocation,
+      # verify/key, trust-root bundle, steward-key). Without it none are served.
+      CIRIS_REGISTRY_BUILDS: "1"
+      CIRIS_DIAGNOSTICS: "1"
+      # Device integrity settings (PLAY_INTEGRITY_SERVICE_ACCOUNT,
+      # ANDROID_PACKAGE_NAME, IOS_*) move here at the SWITCH, not before.
+    volumes:
+      - {{ registry_node_data_dir }}:{{ registry_node_home }}
+    ports:
+      # Read API: host loopback only (Docker-published ports bypass ufw).
+      - "127.0.0.1:{{ registry_node_read_port }}:{{ registry_node_read_port }}/tcp"
+      - "{{ registry_node_mesh_port }}:{{ registry_node_mesh_port }}/udp"
+      - "{{ registry_node_mesh_port }}:{{ registry_node_mesh_port }}/tcp"
+      - "{{ registry_node_read_port }}:{{ registry_node_read_port }}/udp"
+    networks:
+      - {{ registry_node_network }}
+
+networks:
+  {{ registry_node_network }}:
+    external: true
+    name: {{ registry_node_network }}

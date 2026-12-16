@@ -51,6 +51,18 @@ services:
 {% if ciris_server_durability_interval_secs %}
       CIRIS_DURABILITY_INTERVAL_SECS: "{{ ciris_server_durability_interval_secs }}"
 {% endif %}
+{% if ciris_server_mesh_max_withheld %}
+      CIRIS_MESH_MAX_WITHHELD: "{{ ciris_server_mesh_max_withheld }}"
+{% endif %}
+{% if ciris_server_mesh_reask_max_interval_ms %}
+      CIRIS_MESH_REASK_MAX_INTERVAL_MS: "{{ ciris_server_mesh_reask_max_interval_ms }}"
+{% endif %}
+{% if ciris_server_mesh_dial_announced %}
+      CIRIS_MESH_DIAL_ANNOUNCED: "{{ ciris_server_mesh_dial_announced }}"
+{% endif %}
+{% if ciris_server_mesh_reask_min_interval_ms %}
+      CIRIS_MESH_REASK_MIN_INTERVAL_MS: "{{ ciris_server_mesh_reask_min_interval_ms }}"
+{% endif %}
       # NOTE: MALLOC_ARENA_MAX is deliberately NOT set here.
       #
       # 0.5.200 calls diag::tune_allocator() -> mallopt(M_ARENA_MAX, 2) from the
