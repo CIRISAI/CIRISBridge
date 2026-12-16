@@ -7,8 +7,9 @@
 #
 # ARCHIVE  age-encrypted tar with MANIFEST.sha256 and a laptop/ tree whose paths
 #          are relative to the old home directory.
-# --map    what to restore (default: bridge.map beside this script). Only listed
-#          paths leave the archive. Repeat it to add private maps.
+# --map    what to restore (default: bridge.map beside this script, plus restore.map
+#          from inside the archive if it has one). Only listed paths leave the
+#          archive. Repeat it to name several maps.
 # --yes    do not ask before writing.
 # --force  replace files that differ (the old one is kept as NAME.before-TIMESTAMP).
 #
@@ -21,7 +22,7 @@ die(){ echo "ERROR: $*" >&2; exit 1; }
 while [ $# -gt 0 ]; do case "$1" in
   --map) [ $# -ge 2 ] || die "--map needs a file"; MAPS+=("$2"); shift 2;;
   --yes) YES=1; shift;; --force) FORCE=1; shift;; --check) CHECK=1; shift;;
-  -h|--help) sed -n '2,18p' "$0"; exit 0;;
+  -h|--help) sed -n '2,19p' "$0"; exit 0;;
   -*) die "unknown option $1";; *) [ -z "$ARC" ] || die "one archive only"; ARC=$1; shift;; esac; done
 
 check(){
@@ -43,7 +44,7 @@ check(){
 [ -f "$ARC" ] || die "no such file: $ARC"
 [ "$(id -u)" != 0 ] || die "run as your own user, not root"
 command -v age >/dev/null || die "age is not installed"
-[ ${#MAPS[@]} -gt 0 ] || MAPS=("$HERE/bridge.map")
+DEF=0; [ ${#MAPS[@]} -gt 0 ] || { DEF=1; MAPS=("$HERE/bridge.map"); }
 for m in "${MAPS[@]}"; do [ -f "$m" ] || die "no such map: $m"; done
 lsblk -snro TYPE "$(findmnt -nro SOURCE -T "$HOME")" 2>/dev/null | grep -qx crypt \
   || die "$HOME is not on an encrypted (LUKS) disk. Set up disk encryption first."
@@ -59,6 +60,7 @@ mkdir "$ST/x"; age -d "$ARC" | tar --no-same-owner -xpf - -C "$ST/x"
 ( cd "$ST/x" && sha256sum -c --quiet MANIFEST.sha256 ) || die "the files do not match MANIFEST.sha256"
 echo "contents OK: $(wc -l < "$ST/x/MANIFEST.sha256") files"
 SRC=$ST/x/laptop; [ -d "$SRC" ] || die "no laptop/ tree in this archive"
+if [ $DEF = 1 ] && [ -f "$ST/x/restore.map" ]; then MAPS+=("$ST/x/restore.map"); fi
 
 # Read the maps. Lines: "PATH", "@clone URL DIR", "@memory DIR". '#' starts a comment.
 CLONES=(); : > "$ST/plan"; MISSING=0
@@ -88,10 +90,13 @@ for c in "${CLONES[@]}"; do set -- $c; [ -e "$HOME/$2" ] && echo "  have     ~/$
 sort -t$'\t' -k3,3 -u "$ST/plan" | awk -F'\t' '$1!="same"{printf "  %-8s ~/%s\n",$1,$3} $1=="same"{n++} END{printf "  %d files already match\n",n}'
 if [ $YES = 0 ]; then read -r -p "Write these files? [y/N] " a </dev/tty; [ "$a" = y ] || { echo "nothing written"; exit 0; }; fi
 
-for c in "${CLONES[@]}"; do set -- $c; [ -e "$HOME/$2" ] || ( umask 022; git clone -q "$1" "$HOME/$2" ); done
-NOW=$(date -u +%Y%m%dT%H%M%SZ); SKIP=0; N=0
+NOW=$(date -u +%Y%m%dT%H%M%SZ); SKIP=0; N=0; NOCLONE=()
+for c in "${CLONES[@]}"; do set -- $c; [ -e "$HOME/$2" ] && continue
+  ( umask 022; GIT_TERMINAL_PROMPT=0 git clone -q "$1" "$HOME/$2" ) </dev/null || { echo "could not clone $1: skipping ~/$2 (sign in with 'gh auth login' and run this again)"; NOCLONE+=("$2"); SKIP=1; }
+done
 while IFS=$'\t' read -r s f d; do
   [ "$s" = same ] && continue
+  for c in "${NOCLONE[@]}"; do [[ $d == "$c"/* ]] && continue 2; done
   if [ "$s" = new ] && [ -e "$HOME/$d" ] && ! cmp -s "$f" "$HOME/$d"; then s=differs; fi   # a clone may have brought it
   if [ "$s" = differs ]; then
     [ $FORCE = 1 ] || { echo "kept yours, differs: ~/$d (use --force to replace)"; SKIP=1; continue; }
