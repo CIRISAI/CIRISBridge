@@ -81,6 +81,33 @@
   ansible.builtin.command: docker pull -q python:3.12-slim
   changed_when: false
 
+# A new version can migrate the store one way at its first open (0.7.1 -> 0.7.2
+# does), after which the old build cannot read it. Before a version change, take
+# a stopped copy of the home on this host so a roll back stays possible.
+- name: Read the running image
+  ansible.builtin.command: docker inspect -f '{{ "{{" }}.Config.Image{{ "}}" }}' ciris-server
+  register: registry_node_running
+  changed_when: false
+  failed_when: false
+
+- name: Pre-upgrade backup of the home (stopped copy, on this host)
+  when:
+    - registry_node_home_files.matched > 0
+    - registry_node_running.rc == 0
+    - registry_node_running.stdout | trim != registry_node_image_tag
+  ansible.builtin.shell: |
+    set -eu
+    ts=$(date -u +%Y%m%dT%H%M%SZ)
+    from=$(echo "{{ registry_node_running.stdout | trim }}" | sed 's/.*://')
+    out={{ registry_node_backup_dir }}/registry-node-pre-{{ registry_node_version }}-from-$from-{{ registry_node_key_id }}-$ts.tar
+    docker stop ciris-server >/dev/null
+    tar -C {{ registry_node_data_dir | dirname }} -cf "$out" {{ registry_node_data_dir | basename }}
+    chmod 0600 "$out"
+    sha256sum "$out" > "$out.sha256"
+    echo "$out $(du -h "$out" | cut -f1)"
+  register: registry_node_preupgrade
+  changed_when: true
+
 - name: Build and start the node
   ansible.builtin.command: docker compose up -d --build
   args:
@@ -149,4 +176,5 @@
         key_id        = {{ ((registry_node_fed.content if registry_node_fed.status == 200 else '{}') | from_json).key_id | default('?') }}
         identity_hash = {{ ((registry_node_fed.content if registry_node_fed.status == 200 else '{}') | from_json).identity_hash | default('?') }}
       first-boot backup: {{ registry_node_backup.stdout | default('n/a (home already existed)') }}
+      pre-upgrade backup: {{ registry_node_preupgrade.stdout | default('n/a (same version)') }}
       NodeCode: {{ registry_node_banner.stdout | default('') or '(none: owned, or banner scrolled off)' }}
