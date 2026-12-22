@@ -1,6 +1,6 @@
 # ciris-server {{ registry_node_version }} as a registry node (bridge role
-# registry-node). Staged beside the old ciris-registry; Caddy does not route
-# to it until the switch.
+# registry-node). Serves the registry hostnames since the switch
+# (2026-12-22, CIRISCore surface.yml).
 services:
   ciris-server:
     build:
@@ -22,8 +22,17 @@ services:
       # verify/key, trust-root bundle, steward-key). Without it none are served.
       CIRIS_REGISTRY_BUILDS: "1"
       CIRIS_DIAGNOSTICS: "1"
-      # Device integrity settings (PLAY_INTEGRITY_SERVICE_ACCOUNT,
-      # ANDROID_PACKAGE_NAME, IOS_*) move here at the SWITCH, not before.
+      # Device integrity (phones' Play Integrity / App Attest checks). Moved
+      # here from the retired CIRISRegistry at the switch (2026-12-22).
+{% if registry_node_play_integrity_service_account %}
+      PLAY_INTEGRITY_SERVICE_ACCOUNT: {{ (registry_node_play_integrity_service_account if registry_node_play_integrity_service_account is string else registry_node_play_integrity_service_account | to_json) | to_json }}
+{% endif %}
+      ANDROID_PACKAGE_NAME: "{{ registry_node_android_package_name }}"
+{% if registry_node_ios_app_id %}
+      IOS_APP_ID: "{{ registry_node_ios_app_id }}"
+      IOS_TEAM_ID: "{{ registry_node_ios_team_id }}"
+      IOS_ATTEST_ENVIRONMENT: "{{ registry_node_ios_attest_environment }}"
+{% endif %}
     volumes:
       - {{ registry_node_data_dir }}:{{ registry_node_home }}
     ports:

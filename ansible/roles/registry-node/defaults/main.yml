@@ -40,3 +40,15 @@ registry_node_cpus: "2.0"
 
 # Docker network shared with ciris-caddy on these hosts (CIRISCore-made).
 registry_node_network: ciris
+
+# Device integrity (moved from the retired CIRISRegistry, 2026-12-22).
+# The service account is a secret: pass it from CIRISCore's vault, e.g.
+#   -e @~/CIRISCore/ansible/group_vars/all/vault.yml
+#   -e 'registry_node_play_integrity_service_account={{ vault_play_integrity_service_account }}'
+# Empty = not configured (the node answers 503 to /v1/integrity/verify).
+# Non-secret values match CIRISCore group_vars/registry_servers.yml.
+registry_node_play_integrity_service_account: ""
+registry_node_android_package_name: "ai.ciris.mobile"
+registry_node_ios_app_id: "MHX9MGJ62V.ai.ciris.mobile"
+registry_node_ios_team_id: "MHX9MGJ62V"
+registry_node_ios_attest_environment: "production"
