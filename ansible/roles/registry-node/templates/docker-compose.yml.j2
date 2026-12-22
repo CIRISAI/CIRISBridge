@@ -9,6 +9,9 @@ services:
     image: {{ registry_node_image_tag }}
     container_name: ciris-server
     restart: unless-stopped
+    # A clean stop takes ~15 s; Docker's default 10 s would force-kill it
+    # (exit 137). CIRISServer#1085.
+    stop_grace_period: 60s
     logging:
       driver: "json-file"
       options:

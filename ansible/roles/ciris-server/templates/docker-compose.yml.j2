@@ -18,6 +18,9 @@ services:
     command: ["--bootstrap", "none"]
 {% endif %}
     restart: unless-stopped
+    # A clean stop takes ~15 s; Docker's default 10 s would force-kill it
+    # (exit 137). CIRISServer#1085.
+    stop_grace_period: 60s
     # Unbounded json-file logs are a disk-fill path, and on this node a full
     # disk fail-safe demotes ciris-server out of its federation role
     # (lens_store=false). Cap every container: 3 x 50 MB max.

@@ -100,7 +100,9 @@
     ts=$(date -u +%Y%m%dT%H%M%SZ)
     from=$(echo "{{ registry_node_running.stdout | trim }}" | sed 's/.*://')
     out={{ registry_node_backup_dir }}/registry-node-pre-{{ registry_node_version }}-from-$from-{{ registry_node_key_id }}-$ts.tar
-    docker stop ciris-server >/dev/null
+    # 60 s, as stop_grace_period in the compose file (CIRISServer#1085).
+    docker stop -t 60 ciris-server >/dev/null
+    echo "stop exit code $(docker inspect -f '{{ '{{' }}.State.ExitCode{{ '}}' }}' ciris-server) (143 clean, 137 forced)"
     tar -C {{ registry_node_data_dir | dirname }} -cf "$out" {{ registry_node_data_dir | basename }}
     chmod 0600 "$out"
     sha256sum "$out" > "$out.sha256"

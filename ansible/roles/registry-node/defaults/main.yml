@@ -1,21 +1,18 @@
 ---
 # registry-node — a ciris-server node on each registry host (registry-us,
-# registry-eu), staged BESIDE the old CIRISRegistry. It serves the registry
-# read routes from server 0.7.0+ (CIRIS_REGISTRY_BUILDS=1) and later takes the
-# canonical-2 / canonical-3 seats in the ceremony.
-#
-# Staging only. This role never touches the old registry, its postgres, its
-# watchtower, Caddy or DNS: moving traffic is the switch, a separate go.
+# registry-eu), seated as serve nodes by trust root v2. It serves the registry
+# hostnames since 2026-12-22 (CIRIS_REGISTRY_BUILDS=1); the old CIRISRegistry
+# is retired. Caddy and DNS belong to CIRISCore; this role does not touch them.
 #
 # Unlike the ciris-server role (canonical-1, adopted seat files), this node
 # MINTS its own keys at first boot. The home is never wiped by this role; a
 # new key would be a new node and void any seat the ceremony gave it.
 
-registry_node_version: "0.7.0"
-# PyPI manylinux_2_39 x86_64 wheel of the tag (v0.7.0 = f0e64c11). The host
+registry_node_version: "0.7.6"
+# PyPI manylinux_2_39 x86_64 wheel of the tag (v0.7.6 = 56d8fa47). The host
 # downloads it and get_url refuses it unless the sha256 matches.
-registry_node_wheel_url: "https://files.pythonhosted.org/packages/36/ce/eca600d6b2c16fe592b086e43db1f6573a7dca4545dc3fad4297871869be/ciris_server-0.7.0-cp310-abi3-manylinux_2_39_x86_64.whl"
-registry_node_wheel_sha256: "fb2954b816e37989dfb628c1e90c0acdeaf2138fb91ec38423efc9a3c75dcb0a"
+registry_node_wheel_url: "https://files.pythonhosted.org/packages/ab/0c/5d30d553946033b4a62c7ad04356b77afa5de3b7fea058190b2109a0a8d3/ciris_server-0.7.6-cp310-abi3-manylinux_2_39_x86_64.whl"
+registry_node_wheel_sha256: "166798bf79a97dcd33eb406f1c15aaa2955782b69d7f7cf679de56a2380e7bb0"
 registry_node_image_tag: "ciris-server:{{ registry_node_version }}"
 
 # Host paths. /data is on the instance's root disk (durable on Vultr and
