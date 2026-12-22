@@ -4,7 +4,7 @@
 # Wheel: pip install ciris-server==<version> on python:3.12-slim.
 # Runbook: ../CIRISServer/FSD/LENS_TO_SERVER_MIGRATION.md
 
-ciris_server_version: "0.6.15"
+ciris_server_version: "0.7.5"
 ciris_server_image_tag: "ciris-server:{{ ciris_server_version }}"
 
 # Log filter override. Empty = RUST_LOG unset, so the binary's own EnvFilter
@@ -48,6 +48,14 @@ ciris_server_mesh_reask_max_interval_ms: "300000"
 #   it through the canonical up to this much later.
 ciris_server_mesh_dial_announced: "never"
 ciris_server_mesh_reask_min_interval_ms: "10000"
+
+# Registry routes (server 0.7.0+): /v1/builds/*, the device-integrity routes and
+# /v1/ceremony/pipeline/*. Every serve node runs the registry; the public tier
+# reads it. Until CIRISServer#1046 removes the switch it is an env setting.
+# On since 2026-12-22 on canonical-1. The read port is published on 0.0.0.0
+# outside the genesis stage, so the build routes are public there, as intended.
+# The ceremony routes answer only on the container's own loopback.
+ciris_server_registry_builds: true
 
 # One-off install of a local wheel instead of PyPI (e.g. an untagged CI build
 # for a coordinated cutover). Empty = the normal PyPI pin above. Pass all three

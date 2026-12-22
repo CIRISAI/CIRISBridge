@@ -63,6 +63,10 @@ services:
 {% if ciris_server_mesh_reask_min_interval_ms %}
       CIRIS_MESH_REASK_MIN_INTERVAL_MS: "{{ ciris_server_mesh_reask_min_interval_ms }}"
 {% endif %}
+{% if ciris_server_registry_builds | bool %}
+      # Registry routes (see ciris_server_registry_builds in defaults).
+      CIRIS_REGISTRY_BUILDS: "1"
+{% endif %}
       # NOTE: MALLOC_ARENA_MAX is deliberately NOT set here.
       #
       # 0.5.200 calls diag::tune_allocator() -> mallopt(M_ARENA_MAX, 2) from the
