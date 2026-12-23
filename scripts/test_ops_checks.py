@@ -217,7 +217,7 @@ class Nodes(Base):
 
     def test_error_stream_is_summed_hourly(self):
         real, clock, mails = time.time, [time.time()], 0
-        self.m.time.time = lambda: clock[0]
+        ops_alert.time.time = lambda: clock[0]
         try:
             for i in range(144):  # one day, one ERROR line in every run
                 self.h["registry-us"]["errors"] = 1
@@ -226,7 +226,7 @@ class Nodes(Base):
                 self.assertTrue(i or told, "the first one is told at once")
                 clock[0] += 600
         finally:
-            self.m.time.time = real
+            ops_alert.time.time = real
         self.assertEqual(mails, 24)
 
     def test_cut_off_answer_is_not_a_crash(self):
@@ -274,11 +274,33 @@ class Scoutdb(Base):
     def test_faults(self):
         self.assertEqual(self.judge(), {})
         self.assertEqual(self.judge(us={"error": "x"}), {"scoutdb_us reading": "unknown"})
+        m = load("scoutdb-check")
+        down = m.judge({"scoutdb_us": {"down": "x"}, "scoutdb_eu": self.F})
+        self.assertEqual({k: v["status"] for k, v in down.items() if v["status"] != "ok"}, {"scoutdb_us database": "bad"})
         for c in ({"peer_beat_age_s": 9999}, {"peer_beat_age_s": None}, {"senders": 0}, {"not_in_repset": ["t"]}, {"column_list_gaps": ["t.c"]},
-                  {"exceptions_1h": 2}, {"slots": []}, {"slots": [{"name": "s", "active": False, "wal_status": "lost", "retained": None}]}):
+                  {"slots": []}, {"slots": [{"name": "s", "active": False, "wal_status": "lost", "retained": None}]}):
             with self.subTest(c):
                 self.assertEqual(list(self.judge(eu=c).values()), ["bad"])
         self.assertEqual(self.judge(eu={"schema_md5": "b"}), {"schema": "bad"})
+
+    def test_exceptions_are_events_since_the_last_reading(self):
+        m, asked = load("scoutdb-check"), []
+        n = {"scoutdb_us": 0, "scoutdb_eu": 0}
+
+        def read(_q, node, _peer, since=None):
+            asked.append(since)
+            return {**self.F, "now": "2026-12-23 20:00:00+00", "exceptions_1h": n[node]}
+        m.read = read
+        told = []
+        for count in (0, 3, 6, 0):
+            n["scoutdb_us"] = count
+            self.told.clear()
+            m.main()
+            told.append([x.split("[", 1)[1] for x in self.told])
+        self.assertEqual([len(t) for t in told], [0, 1, 0, 0])
+        self.assertIn("EVENT", told[1][0])
+        self.assertEqual((asked[0], asked[-1]), (None, "2026-12-23 20:00:00+00"))
+        self.assertEqual(ops_alert.read(ops_alert.STATE / "scoutdb.since.json", {})["scoutdb_us"]["waiting"], 6)
 
 
 class Vault(Base):

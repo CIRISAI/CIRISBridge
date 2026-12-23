@@ -29,14 +29,14 @@ def finding(status, text, runs=2, mark=None):
     return {"status": status, "text": text, "runs": runs, "mark": mark}
 
 
-def _read(path, default):
+def read(path, default):
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return default
 
 
-def _write(path, value):
+def write(path, value):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(value, indent=1))
     tmp.replace(path)
@@ -83,13 +83,25 @@ def _tell(lines):
 def _flush(lines):
     """One mail for everything unsent. Kept in outbox.json until it is handed over."""
     box = STATE / "outbox.json"
-    queue = (_read(box, []) + lines)[-200:]
+    queue = (read(box, []) + lines)[-200:]
     if queue and MAIL.exists():
         first = queue[0].split(" ", 1)[1]
         more = f" (+{len(queue) - 1} more)" if len(queue) > 1 else ""
         if mail(f"CIRIS ops: {first[:120]}{more}", "\n".join(queue) + "\n"):
             queue = []
-    _write(box, queue)
+    write(box, queue)
+
+
+def hourly(text, count, log, events):
+    """Events that can stream: the first is told at once, then one sum per hour.
+
+    `text` has {} for the number; `log` is what the last call returned.
+    """
+    now, waiting = time.time(), log.get("waiting", 0) + count
+    if waiting and now - log.get("told", 0) >= 3600:
+        events.append(text.format(waiting) + (" since the last message" if log.get("waiting") else " since the last reading"))
+        return {"told": now, "waiting": 0}
+    return {"told": log.get("told", 0), "waiting": waiting}
 
 
 def report(check, findings, events=()):
@@ -105,7 +117,7 @@ def report(check, findings, events=()):
 
     with _lock():
         path = STATE / f"{check}.state.json"
-        state = _read(path, {}).get("findings", {})
+        state = read(path, {}).get("findings", {})
         for key, f in {"check itself": finding("ok", "runs"), **findings}.items():
             was = state.get(key, {})
             told = was.get("told")
@@ -127,7 +139,7 @@ def report(check, findings, events=()):
             tell("EVENT", text)
         _tell(lines)
         _flush(lines)  # before the state is saved: a crash repeats an alert, never drops it
-        _write(path, {"at": stamp, "findings": state})
+        write(path, {"at": stamp, "findings": state})
     kinds = {f["status"] for f in findings.values()}
     return 1 if "bad" in kinds or events else 2 if "unknown" in kinds or not findings else 0
 

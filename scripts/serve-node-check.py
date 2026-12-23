@@ -170,17 +170,8 @@ def judge(n, d, q, e, F, events):
     put("disk", d["disk_gb"] > 20, f"{d['disk_gb']:.0f} GB free", mark="very low" if d["disk_gb"] < 10 else None)
 
 
-def error_lines(n, count, log, now, events):
-    """The first ERROR lines are told at once, then one sum per hour while they go on."""
-    waiting = log.get("waiting", 0) + count
-    if waiting and now - log.get("told", 0) >= 3600:
-        events.append(f"{n}: {waiting} ERROR lines since {'the last message' if log.get('waiting') else 'the last reading'}")
-        return {"told": now, "waiting": 0}
-    return {"told": log.get("told", 0), "waiting": waiting}
-
-
 def accept(h):
-    old = ops_alert._read(BASE, {})
+    old = ops_alert.read(BASE, {})
     new = {}
     for n, d in h.items():
         if "failed" in d or d.get("container") != "present" or not d["running"]:
@@ -191,14 +182,14 @@ def accept(h):
         for k in ("identity", "owner"):
             if old.get(n, {}).get(k, new[n][k]) != new[n][k] and "--accept-identity" not in sys.argv:
                 sys.exit(f"not recorded: the {k} of {n} CHANGED. Find out why; --accept-identity records it.")
-    ops_alert._write(BASE, new)
+    ops_alert.write(BASE, new)
     print("recorded", {n: d["image"] for n, d in new.items()})
     return 0
 
 
 def main():
     ops_alert.STATE.mkdir(parents=True, exist_ok=True)
-    log = ops_alert._read(SINCE, {})  # {node: {"read": host time, "told": time, "waiting": ERROR lines}}
+    log = ops_alert.read(SINCE, {})  # {node: {"read": host time, "told": time, "waiting": ERROR lines}}
     with cf.ThreadPoolExecutor(6) as ex:
         h = {n: ex.submit(host, n, log.get(n, {}).get("read")) for n in NODES}
         p = {n: ex.submit(public, n) for n in NODES}
@@ -210,7 +201,7 @@ def main():
     offline = all(h[n].get("net") and p[n].get("net") for n in NODES)
     F["network"] = finding("unknown", "no node answers from this machine; is it offline?") if offline else finding("ok", "nodes answer")
     if not offline:
-        exp = ops_alert._read(BASE, {})
+        exp = ops_alert.read(BASE, {})
         for n in NODES:
             judge(n, h[n], p[n], exp.get(n, {}), F, events)
         t = {n: (h[n]["trust"]["roots"], h[n]["trust"]["counts"]) for n in NODES if h[n].get("trust")}
@@ -221,10 +212,10 @@ def main():
             F["trust root alike"] = finding("ok", "same root, bundle and statements")
     for n, d in h.items():
         if "errors" in d:
-            log[n] = {"read": d["now"], **error_lines(n, d["errors"], log.get(n, {}), time.time(), events)}
+            log[n] = {"read": d["now"], **ops_alert.hourly(f"{n}: {{}} ERROR lines", d["errors"], log.get(n, {}), events)}
     code = ops_alert.report("serve-node-check", F, events)
     # Only after the report: log lines count as seen once they have been reported.
-    ops_alert._write(SINCE, log)
+    ops_alert.write(SINCE, log)
     if "-v" in sys.argv:
         for k, v in F.items():
             print(f"{v['status']:8}{k}: {v['text']}")
