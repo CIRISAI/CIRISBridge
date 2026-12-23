@@ -1,0 +1,183 @@
+---
+# registry-node: stage a ciris-server node beside the old registry.
+# See defaults/main.yml for scope. Never wipes the home; never touches the
+# old registry, Caddy or DNS.
+
+- name: Preconditions
+  ansible.builtin.assert:
+    that:
+      - registry_node_key_id | length > 0
+      - ("ciris_server-" ~ registry_node_version ~ "-") in (registry_node_wheel_url | basename)
+      - registry_node_wheel_sha256 | length == 64
+    fail_msg: "registry_node_key_id must be set in host_vars, and the wheel URL must match registry_node_version."
+
+- name: Look for an existing ciris-server container
+  ansible.builtin.command: docker inspect -f '{{ "{{" }} index .Config.Labels "com.docker.compose.project.working_dir" {{ "}}" }}' ciris-server
+  register: registry_node_existing
+  changed_when: false
+  failed_when: false
+
+- name: Refuse to take over a ciris-server container this role did not make
+  ansible.builtin.assert:
+    that:
+      - registry_node_existing.rc != 0 or registry_node_existing.stdout == registry_node_build_dir
+    fail_msg: "A ciris-server container from {{ registry_node_existing.stdout }} already runs here. Stop."
+
+- name: Create the node home (uid 1000, 0700)
+  ansible.builtin.file:
+    path: "{{ registry_node_data_dir }}"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0700"
+
+- name: Create build and backup dirs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ registry_node_build_dir }}"
+    - "{{ registry_node_backup_dir }}"
+
+- name: Note whether the home already holds a node (keys minted earlier)
+  ansible.builtin.find:
+    paths: "{{ registry_node_data_dir }}"
+    file_type: any
+  register: registry_node_home_files
+
+- name: Fetch the wheel (sha256 checked)
+  ansible.builtin.get_url:
+    url: "{{ registry_node_wheel_url }}"
+    dest: "{{ registry_node_build_dir }}/{{ registry_node_wheel_url | basename }}"
+    checksum: "sha256:{{ registry_node_wheel_sha256 }}"
+    mode: "0640"
+
+- name: Template Dockerfile and compose
+  diff: false  # the compose file holds the Play Integrity service account
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ registry_node_build_dir }}/{{ item }}"
+    mode: "0640"
+  loop:
+    - Dockerfile
+    - docker-compose.yml
+  vars:
+    registry_node_wheel_file: "{{ registry_node_wheel_url | basename }}"
+
+- name: Open mesh ports in ufw (4242 tcp+udp, 4243 udp; read API stays closed)
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port }}"
+    proto: "{{ item.proto }}"
+    comment: "{{ item.comment }}"
+  loop:
+    - { port: "{{ registry_node_mesh_port }}", proto: udp, comment: "ciris-server mesh" }
+    - { port: "{{ registry_node_mesh_port }}", proto: tcp, comment: "ciris-server mesh" }
+    - { port: "{{ registry_node_read_port }}", proto: udp, comment: "ciris-server NAT observer" }
+
+- name: Pull the current python:3.12-slim base
+  ansible.builtin.command: docker pull -q python:3.12-slim
+  changed_when: false
+
+# A new version can migrate the store one way at its first open (0.7.1 -> 0.7.2
+# does), after which the old build cannot read it. Before a version change, take
+# a stopped copy of the home on this host so a roll back stays possible.
+- name: Read the running image
+  ansible.builtin.command: docker inspect -f '{{ "{{" }}.Config.Image{{ "}}" }}' ciris-server
+  register: registry_node_running
+  changed_when: false
+  failed_when: false
+
+- name: Pre-upgrade backup of the home (stopped copy, on this host)
+  when:
+    - registry_node_home_files.matched > 0
+    - registry_node_running.rc == 0
+    - registry_node_running.stdout | trim != registry_node_image_tag
+  ansible.builtin.shell: |
+    set -eu
+    ts=$(date -u +%Y%m%dT%H%M%SZ)
+    from=$(echo "{{ registry_node_running.stdout | trim }}" | sed 's/.*://')
+    out={{ registry_node_backup_dir }}/registry-node-pre-{{ registry_node_version }}-from-$from-{{ registry_node_key_id }}-$ts.tar
+    # 60 s, as stop_grace_period in the compose file (CIRISServer#1085).
+    docker stop -t 60 ciris-server >/dev/null
+    echo "stop exit code $(docker inspect -f '{{ '{{' }}.State.ExitCode{{ '}}' }}' ciris-server) (143 clean, 137 forced)"
+    tar -C {{ registry_node_data_dir | dirname }} -cf "$out" {{ registry_node_data_dir | basename }}
+    chmod 0600 "$out"
+    sha256sum "$out" > "$out.sha256"
+    echo "$out $(du -h "$out" | cut -f1)"
+  register: registry_node_preupgrade
+  changed_when: true
+
+- name: Build and start the node
+  ansible.builtin.command: docker compose up -d --build
+  args:
+    chdir: "{{ registry_node_build_dir }}"
+  register: registry_node_up
+  changed_when: true
+
+- name: Wait for the read API (/v1/identity 200)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ registry_node_read_port }}/v1/identity"
+    return_content: true
+    timeout: 10
+  register: registry_node_identity
+  retries: 36
+  delay: 10
+  until: registry_node_identity.status == 200
+
+- name: Read /v1/federation/identity
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ registry_node_read_port }}/v1/federation/identity"
+    return_content: true
+    timeout: 10
+  register: registry_node_fed
+  failed_when: false
+
+# First boot only: the node has just minted its keys. Take a stopped copy of
+# the whole home on this host (keys never leave it) before anything else.
+- name: First-boot backup of the home (stopped copy, on this host)
+  when: registry_node_home_files.matched == 0
+  ansible.builtin.shell: |
+    set -eu
+    ts=$(date -u +%Y%m%dT%H%M%SZ)
+    out={{ registry_node_backup_dir }}/registry-node-firstboot-{{ registry_node_key_id }}-$ts.tar
+    cd {{ registry_node_build_dir }}
+    docker compose stop ciris-server
+    tar -C {{ registry_node_data_dir | dirname }} -cf "$out" {{ registry_node_data_dir | basename }}
+    chmod 0600 "$out"
+    sha256sum "$out" > "$out.sha256"
+    docker compose start ciris-server
+    echo "$out $(du -h "$out" | cut -f1)"
+  register: registry_node_backup
+  changed_when: true
+
+- name: Wait for the read API after the backup
+  when: registry_node_home_files.matched == 0
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ registry_node_read_port }}/v1/identity"
+    timeout: 10
+  register: registry_node_after
+  retries: 36
+  delay: 10
+  until: registry_node_after.status == 200
+
+- name: Capture the NodeCode if the node is unclaimed (PIN is never printed)
+  ansible.builtin.shell: |
+    docker logs ciris-server 2>&1 | sed 's/\x1b\[[0-9;]*m//g' \
+      | grep -oE "CIRIS-V1-[A-Z0-9-]+" | tail -1 || true
+  register: registry_node_banner
+  changed_when: false
+
+- name: Summary
+  ansible.builtin.debug:
+    msg: |
+      ciris-server {{ registry_node_version }} up as registry node {{ registry_node_key_id }}.
+      federation identity HTTP {{ registry_node_fed.status }}:
+        key_id        = {{ ((registry_node_fed.content if registry_node_fed.status == 200 else '{}') | from_json).key_id | default('?') }}
+        identity_hash = {{ ((registry_node_fed.content if registry_node_fed.status == 200 else '{}') | from_json).identity_hash | default('?') }}
+      first-boot backup: {{ registry_node_backup.stdout | default('n/a (home already existed)') }}
+      pre-upgrade backup: {{ registry_node_preupgrade.stdout | default('n/a (same version)') }}
+      NodeCode: {{ registry_node_banner.stdout | default('') or '(none: owned, or banner scrolled off)' }}

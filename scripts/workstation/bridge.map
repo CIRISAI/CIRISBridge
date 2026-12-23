@@ -1,0 +1,16 @@
+# What an operator needs to run CIRISBridge. Paths are relative to the home directory.
+@clone https://github.com/CIRISAI/CIRISBridge CIRISBridge
+.ciris_bridge_keys/cirisbridge_ed25519
+.ciris_bridge_keys/cirisbridge_ed25519.pub
+.ssh/cirisbridge_ed25519
+.ssh/config
+.ssh/known_hosts
+.vault_pass
+CIRISBridge/ansible/inventory/production.yml
+CIRISBridge/ansible/inventory/test.yml
+CIRISBridge/ansible/inventory/test-dynamic.yml
+CIRISBridge/ansible/.ciris_keys
+CIRISBridge/terraform/terraform.tfstate
+CIRISBridge/terraform/terraform.tfstate.backup
+CIRISBridge/terraform/terraform.tfvars
+@memory CIRISBridge

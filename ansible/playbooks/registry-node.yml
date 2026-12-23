@@ -1,0 +1,9 @@
+---
+# Stage ciris-server registry nodes beside the old registry (no traffic switch).
+#   ansible-playbook -i inventory-registry.yml playbooks/registry-node.yml [--limit registry-us]
+- name: Registry node (ciris-server, CIRIS_REGISTRY_BUILDS=1)
+  hosts: registry_nodes
+  become: true
+  serial: 1
+  roles:
+    - registry-node

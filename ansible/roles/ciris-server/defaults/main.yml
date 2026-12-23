@@ -4,7 +4,7 @@
 # Wheel: pip install ciris-server==<version> on python:3.12-slim.
 # Runbook: ../CIRISServer/FSD/LENS_TO_SERVER_MIGRATION.md
 
-ciris_server_version: "0.6.0"
+ciris_server_version: "0.7.7"
 ciris_server_image_tag: "ciris-server:{{ ciris_server_version }}"
 
 # Log filter override. Empty = RUST_LOG unset, so the binary's own EnvFilter
@@ -26,6 +26,36 @@ ciris_server_equivocation_cadence_secs: ""
 # which acks every blob; 3600 until CIRISEdge#933 makes it linear. "" keeps
 # edge's 15-min default.
 ciris_server_durability_interval_secs: "3600"
+
+# Replication limits for the canonical (0.6.6+; ignored by earlier builds).
+# The canonical withholds more rows from a stranger than edge's default bound
+# of 1,024 (1,149 on 2026-12-08, growing with each new identity). Past the
+# bound every re-ask pass re-walks the whole feed, on every store change.
+# 4096 keeps the set whole; 300000 caps a pass at one per 5 min per session.
+# Remove both ("" = edge defaults) once edge re-asks only when a peer's
+# answers can change (per-peer audience epoch, CIRISPersist/CIRISEdge).
+ciris_server_mesh_max_withheld: "4096"
+ciris_server_mesh_reask_max_interval_ms: "300000"
+
+# Two further seat settings (0.6.6+). "" = edge defaults. The values below are
+# what canonical-1 runs.
+# - dial_announced: all | direct | never. Edge's default "direct" makes a
+#   relay dial every node it hears announce one hop away, and redial each
+#   after it leaves. "never" stops that; nodes dial the canonical, and
+#   preferred and wanted peers are still dialled.
+# - reask_min_interval_ms (1000-600000): a floor between re-ask passes over a
+#   session's withheld rows. Cost: a row that newly opens for a peer reaches
+#   it through the canonical up to this much later.
+ciris_server_mesh_dial_announced: "never"
+ciris_server_mesh_reask_min_interval_ms: "10000"
+
+# Registry routes (server 0.7.0+): /v1/builds/*, the device-integrity routes and
+# /v1/ceremony/pipeline/*. Every serve node runs the registry; the public tier
+# reads it. Until CIRISServer#1046 removes the switch it is an env setting.
+# On since 2026-12-22 on canonical-1. The read port is published on 0.0.0.0
+# outside the genesis stage, so the build routes are public there, as intended.
+# The ceremony routes answer only on the container's own loopback.
+ciris_server_registry_builds: true
 
 # One-off install of a local wheel instead of PyPI (e.g. an untagged CI build
 # for a coordinated cutover). Empty = the normal PyPI pin above. Pass all three
