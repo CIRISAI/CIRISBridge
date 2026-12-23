@@ -8,11 +8,11 @@
 # MINTS its own keys at first boot. The home is never wiped by this role; a
 # new key would be a new node and void any seat the ceremony gave it.
 
-registry_node_version: "0.7.6"
-# PyPI manylinux_2_39 x86_64 wheel of the tag (v0.7.6 = 56d8fa47). The host
+registry_node_version: "0.7.7"
+# PyPI manylinux_2_39 x86_64 wheel of the tag (v0.7.7 = 213aa37c). The host
 # downloads it and get_url refuses it unless the sha256 matches.
-registry_node_wheel_url: "https://files.pythonhosted.org/packages/ab/0c/5d30d553946033b4a62c7ad04356b77afa5de3b7fea058190b2109a0a8d3/ciris_server-0.7.6-cp310-abi3-manylinux_2_39_x86_64.whl"
-registry_node_wheel_sha256: "166798bf79a97dcd33eb406f1c15aaa2955782b69d7f7cf679de56a2380e7bb0"
+registry_node_wheel_url: "https://files.pythonhosted.org/packages/91/e7/db251cfa296268063efbcb69416e83f682bff7e9feae9a92f23e1bca3975/ciris_server-0.7.7-cp310-abi3-manylinux_2_39_x86_64.whl"
+registry_node_wheel_sha256: "9598f520379f43544052fd4f6943318135963efb53699b2ea20f2840867f619d"
 registry_node_image_tag: "ciris-server:{{ registry_node_version }}"
 
 # Host paths. /data is on the instance's root disk (durable on Vultr and
