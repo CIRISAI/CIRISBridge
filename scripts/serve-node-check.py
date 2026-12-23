@@ -8,6 +8,7 @@
 Exit: 0 ok, 1 bad, 2 could not tell. Only counts and hashes leave the hosts.
 """
 import concurrent.futures as cf
+import http.client
 import json
 import socket
 import ssl
@@ -97,14 +98,14 @@ def public(name):
     try:
         with fetch(url + BUILD) as r:
             out["build"] = any(x.get("row_id") == ROW and x.get("stands") and x.get("blob_held") for x in json.load(r)["rows"])
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
         out["build"] = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
         out["net"] = not isinstance(e, urllib.error.HTTPError)
     if dns not in url:
         try:
             with fetch(f"https://{dns}/v1/identity") as r:
                 out["name"] = r.status == 200
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             out["name"] = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
     try:
         with socket.create_connection((dns, 443), 15) as c, ssl.create_default_context().wrap_socket(c, server_hostname=dns) as t:
@@ -163,11 +164,19 @@ def judge(n, d, q, e, F, events):
         m = d.get("mem_mb")
         put("memory", None if m is None else m < 1434, "no reading" if m is None else f"{m:.0f} MB of 2048", 2 if m is None else 3)
     put("log", None if "errors" not in d else True, "docker logs failed" if "errors" not in d else "readable")
-    for k, what in (("panics", "panic"), ("errors", "ERROR")):
-        if d.get(k):
-            events.append(f"{n}: {d[k]} {what} lines since the last reading")
+    if d.get("panics"):
+        events.append(f"{n}: {d['panics']} panic lines since the last reading")
     put("waiting reset", not d["pending"], f"files: {', '.join(d['pending']) or 'none'}", 1)
     put("disk", d["disk_gb"] > 20, f"{d['disk_gb']:.0f} GB free", mark="very low" if d["disk_gb"] < 10 else None)
+
+
+def error_lines(n, count, log, now, events):
+    """The first ERROR lines are told at once, then one sum per hour while they go on."""
+    waiting = log.get("waiting", 0) + count
+    if waiting and now - log.get("told", 0) >= 3600:
+        events.append(f"{n}: {waiting} ERROR lines since {'the last message' if log.get('waiting') else 'the last reading'}")
+        return {"told": now, "waiting": 0}
+    return {"told": log.get("told", 0), "waiting": waiting}
 
 
 def accept(h):
@@ -189,9 +198,9 @@ def accept(h):
 
 def main():
     ops_alert.STATE.mkdir(parents=True, exist_ok=True)
-    since = ops_alert._read(SINCE, {})
+    log = ops_alert._read(SINCE, {})  # {node: {"read": host time, "told": time, "waiting": ERROR lines}}
     with cf.ThreadPoolExecutor(6) as ex:
-        h = {n: ex.submit(host, n, since.get(n)) for n in NODES}
+        h = {n: ex.submit(host, n, log.get(n, {}).get("read")) for n in NODES}
         p = {n: ex.submit(public, n) for n in NODES}
         h, p = {n: f.result() for n, f in h.items()}, {n: f.result() for n, f in p.items()}
     if "--accept" in sys.argv:
@@ -210,9 +219,12 @@ def main():
             F["trust root alike"] = finding("bad", f"the nodes differ: {json.dumps(t)}")
         elif len(t) == len(NODES):  # a node without a reading has its own finding
             F["trust root alike"] = finding("ok", "same root, bundle and statements")
+    for n, d in h.items():
+        if "errors" in d:
+            log[n] = {"read": d["now"], **error_lines(n, d["errors"], log.get(n, {}), time.time(), events)}
     code = ops_alert.report("serve-node-check", F, events)
     # Only after the report: log lines count as seen once they have been reported.
-    ops_alert._write(SINCE, {**since, **{n: h[n]["now"] for n in NODES if "errors" in h[n]}})
+    ops_alert._write(SINCE, log)
     if "-v" in sys.argv:
         for k, v in F.items():
             print(f"{v['status']:8}{k}: {v['text']}")

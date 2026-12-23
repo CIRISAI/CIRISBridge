@@ -44,6 +44,8 @@ def judge(vault, out):
         return finding("bad", "SEALED, and the unseal attempt gave no result", 1), None
     if f"{vault}: initialized=True, sealed=False" in out:
         return finding("ok", "unsealed"), None
+    if f"{vault}: initialized=False" in out:
+        return finding("bad", "NOT INITIALISED: this Vault holds no data", 1), None
     if f"{vault}: initialized=" in out:
         return finding("bad", "the host answers but its Vault does not; it may not be running"), None
     if "Host key verification failed" in out:

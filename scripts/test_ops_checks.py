@@ -215,6 +215,32 @@ class Nodes(Base):
         self.assertEqual(self.run_(), (0, []))
         self.assertEqual(self.since["registry-us"], 1000)
 
+    def test_error_stream_is_summed_hourly(self):
+        real, clock, mails = time.time, [time.time()], 0
+        self.m.time.time = lambda: clock[0]
+        try:
+            for i in range(144):  # one day, one ERROR line in every run
+                self.h["registry-us"]["errors"] = 1
+                told = self.run_()[1]
+                mails += len(told)
+                self.assertTrue(i or told, "the first one is told at once")
+                clock[0] += 600
+        finally:
+            self.m.time.time = real
+        self.assertEqual(mails, 24)
+
+    def test_cut_off_answer_is_not_a_crash(self):
+        m = load("serve-node-check")
+
+        def cut(_url):
+            raise m.http.client.IncompleteRead(b"")
+        m.fetch = cut
+
+        def refuse(*_a):
+            raise OSError
+        m.socket = type("S", (), {"create_connection": staticmethod(refuse)})
+        self.assertEqual(m.public("canonical-1"), {"build": "IncompleteRead", "net": True, "name": "IncompleteRead"})
+
     def test_laptop_offline_is_one_alert(self):
         keep = self.h, self.p
         self.h = {n: {"failed": "ssh", "net": True} for n in self.h}
@@ -236,6 +262,25 @@ class Nodes(Base):
         self.assertTrue(all("COULD NOT TELL" in x for x in self.run_()[1]))
 
 
+class Scoutdb(Base):
+    F = {"peer_beat_age_s": 60, "senders": 1, "slots": [{"name": "s", "active": True, "wal_status": "reserved", "retained": 0}],
+         "schema_md5": "a", "not_in_repset": [], "column_list_gaps": [], "exceptions_1h": 0}
+
+    def judge(self, us=None, eu=None):
+        m = load("scoutdb-check")
+        facts = {"scoutdb_us": {**self.F, **(us or {})}, "scoutdb_eu": {**self.F, **(eu or {})}}
+        return {k: v["status"] for k, v in m.judge(facts).items() if v["status"] != "ok"}
+
+    def test_faults(self):
+        self.assertEqual(self.judge(), {})
+        self.assertEqual(self.judge(us={"error": "x"}), {"scoutdb_us reading": "unknown"})
+        for c in ({"peer_beat_age_s": 9999}, {"peer_beat_age_s": None}, {"senders": 0}, {"not_in_repset": ["t"]}, {"column_list_gaps": ["t.c"]},
+                  {"exceptions_1h": 2}, {"slots": []}, {"slots": [{"name": "s", "active": False, "wal_status": "lost", "retained": None}]}):
+            with self.subTest(c):
+                self.assertEqual(list(self.judge(eu=c).values()), ["bad"])
+        self.assertEqual(self.judge(eu={"schema_md5": "b"}), {"schema": "bad"})
+
+
 class Vault(Base):
     PRE = "ok: [vault-us] => \n  msg: 'vault-us: initialized=True, sealed={}'\n"
 
@@ -251,6 +296,7 @@ class Vault(Base):
         self.assertEqual(self.judge(pre(True)), ("bad", 1, False))
         # The playbook says "already unsealed" here, although the Vault gave no answer.
         self.assertEqual(self.judge("msg: 'vault-us: initialized=?, sealed=?'\nmsg: Vault on vault-us was already unsealed; runbook ran as a status check."), ("bad", 2, False))
+        self.assertEqual(self.judge("msg: 'vault-us: initialized=False, sealed=True'"), ("bad", 1, False))
         self.assertEqual(self.judge("vault_unseal_keys is missing or has fewer than 3 entries."), ("bad", 1, False))
         for out in ("UNREACHABLE! => msg: Host key verification failed.", "UNREACHABLE!", "", "TimeoutExpired"):
             self.assertEqual(self.judge(out), ("unknown", 2, False))
