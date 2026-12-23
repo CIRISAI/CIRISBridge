@@ -18,6 +18,9 @@ services:
     command: ["--bootstrap", "none"]
 {% endif %}
     restart: unless-stopped
+    # A clean stop takes up to ~15 s; Docker's default 10 s can force-kill it
+    # (exit 137). CIRISServer#1085.
+    stop_grace_period: 60s
     # Unbounded json-file logs are a disk-fill path, and on this node a full
     # disk fail-safe demotes ciris-server out of its federation role
     # (lens_store=false). Cap every container: 3 x 50 MB max.
@@ -50,6 +53,22 @@ services:
 {% endif %}
 {% if ciris_server_durability_interval_secs %}
       CIRIS_DURABILITY_INTERVAL_SECS: "{{ ciris_server_durability_interval_secs }}"
+{% endif %}
+{% if ciris_server_mesh_max_withheld %}
+      CIRIS_MESH_MAX_WITHHELD: "{{ ciris_server_mesh_max_withheld }}"
+{% endif %}
+{% if ciris_server_mesh_reask_max_interval_ms %}
+      CIRIS_MESH_REASK_MAX_INTERVAL_MS: "{{ ciris_server_mesh_reask_max_interval_ms }}"
+{% endif %}
+{% if ciris_server_mesh_dial_announced %}
+      CIRIS_MESH_DIAL_ANNOUNCED: "{{ ciris_server_mesh_dial_announced }}"
+{% endif %}
+{% if ciris_server_mesh_reask_min_interval_ms %}
+      CIRIS_MESH_REASK_MIN_INTERVAL_MS: "{{ ciris_server_mesh_reask_min_interval_ms }}"
+{% endif %}
+{% if ciris_server_registry_builds | bool %}
+      # Registry routes (see ciris_server_registry_builds in defaults).
+      CIRIS_REGISTRY_BUILDS: "1"
 {% endif %}
       # NOTE: MALLOC_ARENA_MAX is deliberately NOT set here.
       #
