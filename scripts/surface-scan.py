@@ -135,7 +135,7 @@ def ssh_capture(host: dict) -> dict:
     """Capture internal state via SSH. Returns a dict per host."""
     ssh_cmd = [
         "ssh", "-i", str(Path(host["ssh_key"]).expanduser()),
-        "-o", "StrictHostKeyChecking=no",
+        "-o", "StrictHostKeyChecking=accept-new",
         "-o", "LogLevel=ERROR",
         "-o", "ConnectTimeout=5",
         host["ssh"],
