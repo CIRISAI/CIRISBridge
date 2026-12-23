@@ -60,7 +60,7 @@
 
     - name: "STUCK: Find pending thoughts older than threshold"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT thought_id, status, agent_occurrence_id, created_at, updated_at,
@@ -73,7 +73,7 @@
 
     - name: "STUCK: Count by status and occurrence"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT status, agent_occurrence_id, COUNT(*) as count,
@@ -86,7 +86,7 @@
 
     - name: "STUCK: Find active tasks older than threshold"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT task_id, status, channel_id, created_at, updated_at,
@@ -129,7 +129,7 @@
 
     - name: "CANCEL: Update stuck thoughts to cancelled"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               UPDATE thoughts SET status = '"'"'cancelled'"'"', updated_at = NOW()
@@ -140,7 +140,7 @@
 
     - name: "CANCEL: Update stuck active tasks to failed"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               UPDATE tasks SET status = '"'"'failed'"'"', updated_at = NOW()
@@ -167,7 +167,7 @@
   tasks:
     - name: "STATS: Get thought counts by status"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT status, COUNT(*) as count, MIN(created_at) as oldest, MAX(created_at) as newest
@@ -176,7 +176,7 @@
 
     - name: "STATS: Get task counts by status"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT status, COUNT(*) as count FROM tasks GROUP BY status ORDER BY count DESC;"'
@@ -200,7 +200,7 @@
   tasks:
     - name: "OCCURRENCE: Get thought counts by occurrence and status"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT agent_occurrence_id, status, COUNT(*) as count, MAX(updated_at) as last_activity
@@ -225,7 +225,7 @@
   tasks:
     - name: "RECENT: Get recent thoughts"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT thought_id, status, agent_occurrence_id, thought_type, created_at, updated_at
@@ -245,7 +245,7 @@
   tasks:
     - name: "TASKS: Get pending/active tasks"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT task_id, status, channel_id, created_at, updated_at
@@ -255,7 +255,7 @@
 
     - name: "TASKS: Get task statistics"
       ansible.builtin.shell: |
-        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=no root@{{ scout_host }} \
+        ssh -i {{ scout_ssh_key }} -o StrictHostKeyChecking=accept-new root@{{ scout_host }} \
           'docker run --rm -e PGPASSWORD="{{ scout_db_password }}" postgres:15-alpine \
             psql -h {{ scout_db_host }} -p {{ scout_db_port }} -U {{ scout_db_user }} -d {{ scout_db_name }} -c "
               SELECT status, COUNT(*) as count, MAX(updated_at) as last_activity
