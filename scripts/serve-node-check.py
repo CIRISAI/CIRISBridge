@@ -122,8 +122,11 @@ def judge(n, d, q, e, F, events):
         F[f"{n} {key}"] = finding("unknown" if good is None else "ok" if good else "bad", text, runs, mark)
 
     b = q["build"]
-    put("public", b is True, "public address answers, build row stands" if b is True else
-        "build row missing or not standing" if b is False else f"public address does not answer usefully: {b}")
+    if b == "HTTP 429":  # up, but our own address has used up its allowance (CIRISServer#1133): told only after two days
+        put("public", None, "answers, but refuses this address for asking too often, so the build row can't be read from here", runs=300)
+    else:
+        put("public", b is True, "public address answers, build row stands" if b is True else
+            "build row missing or not standing" if b is False else f"public address does not answer usefully: {b}")
     if "name" in q:
         put("public name", q["name"] is True, f"https name: {'answers' if q['name'] is True else q['name']}")
     if "cert_bad" in q:

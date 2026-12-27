@@ -161,6 +161,12 @@ class Nodes(Base):
             with self.subTest(c):
                 self.case("BAD", 1, **c)
 
+    def test_request_limit_is_not_an_outage(self):
+        self.p["registry-us"]["build"] = "HTTP 429"
+        runs = [self.run_()[1] for _ in range(300)]
+        self.assertEqual([i for i, r in enumerate(runs, 1) if r], [300])
+        self.assertNotIn("BAD", runs[-1][0])
+
     def test_bad_after_two(self):
         self.case("BAD", 2, health=None, identity=None, trust=None)  # API silent
         self.case("BAD", 2, health="degraded")
