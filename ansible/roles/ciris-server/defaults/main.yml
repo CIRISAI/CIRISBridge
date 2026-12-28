@@ -4,7 +4,7 @@
 # Wheel: pip install ciris-server==<version> on python:3.12-slim.
 # Runbook: ../CIRISServer/FSD/LENS_TO_SERVER_MIGRATION.md
 
-ciris_server_version: "0.7.7"
+ciris_server_version: "0.7.10"
 ciris_server_image_tag: "ciris-server:{{ ciris_server_version }}"
 
 # Log filter override. Empty = RUST_LOG unset, so the binary's own EnvFilter
@@ -139,7 +139,8 @@ ciris_server_identity_gate:
 # claim). Empty = not checked.
 ciris_server_expected_owner: "urn:ietf:params:oauth:ckt:sha-256:fzQU7Mas2h9G-CUMG7L26u6on1iJwQcgFFntKfkbrCw"
 
-# TCP 4243 (read API) closed to the internet on canonical-1; UDP 4243 stays
-# open. Eric's temporary measure of 2026-12-25. ciris-server 0.7.10 closes the
-# cause, so it may be opened after that roll, on Eric's word: set to false.
-ciris_server_read_api_closed: true
+# true closes TCP 4243 (read API) to the internet on canonical-1; UDP 4243
+# stays open. It was closed from 2026-12-25 until the roll to 0.7.10, which
+# closes the cause. Set it to true before going back to an older version.
+# Only the port: --tags read-port -e is_ciris_server_node=true
+ciris_server_read_api_closed: false

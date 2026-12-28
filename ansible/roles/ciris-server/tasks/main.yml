@@ -345,6 +345,7 @@
         group: root
         mode: "0644"
       when: ciris_server_read_api_closed | bool
+      tags: [read-port]
 
     - name: Close TCP 4243 to the internet
       ansible.builtin.systemd:
@@ -353,11 +354,13 @@
         enabled: true
         state: started
       when: ciris_server_read_api_closed | bool
+      tags: [read-port]
 
     - name: Look for the unit that closes TCP 4243
       ansible.builtin.stat:
         path: /etc/systemd/system/ciris-close-readapi-port.service
       register: ciris_server_close_unit
+      tags: [read-port]
 
     # Stopping the unit removes its rule.
     - name: Open TCP 4243 again when that is asked for
@@ -368,6 +371,7 @@
       when:
         - not (ciris_server_read_api_closed | bool)
         - ciris_server_close_unit.stat.exists
+      tags: [read-port]
 
     # Docker would otherwise build on whatever python:3.12-slim is cached, and
     # reuse every layer above it, so a trust-store fix in the base never lands.

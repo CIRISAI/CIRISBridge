@@ -111,7 +111,7 @@ class Alerts(Base):
 class Nodes(Base):
     D = {"now": 1000, "container": "present", "running": True, "exit": 0, "oom": False, "started": "t0", "restarts": 0, "image": "v", "health": "ok",
          "identity": "i", "trust": {"owner": "o", "roots": [["r", "b"]], "counts": [2, 14, 0], "valid": 2}, "errors": 0, "panics": 0, "pending": [],
-         "disk_gb": 80, "mem_mb": 300, "build": True}
+         "disk_gb": 80, "mem_mb": 300}
     P = {"build": True, "cert_days": 70, "open": []}
 
     def setUp(self):
@@ -120,7 +120,6 @@ class Nodes(Base):
         m.BASE, m.SINCE = ops_alert.STATE / "e.json", ops_alert.STATE / "s.json"
         self.h, self.p = {n: copy.deepcopy(self.D) for n in m.NODES}, {n: dict(self.P) for n in m.NODES}
         self.p["canonical-1"]["name"] = True
-        del self.p["canonical-1"]["build"]  # its port is closed: read on the host
         self.since = {}
         m.host = lambda n, since=None: (self.since.__setitem__(n, since), self.h[n])[1]
         m.public = lambda n: self.p[n]
@@ -179,15 +178,13 @@ class Nodes(Base):
             with self.subTest(pub):
                 self.case("BAD", 2, pub=pub)
         self.case("BAD", 2, node="canonical-1", pub={"name": "HTTP 502"})
-        self.case("BAD", 2, node="canonical-1", pub={"open": [4243]})
-        self.case("BAD", 2, node="canonical-1", build=False)
+        self.case("BAD", 2, node="canonical-1", pub={"open": [4253]})
 
     def test_could_not_tell(self):
         self.case("COULD NOT TELL", 2, drop=("errors", "panics"))
         self.case("COULD NOT TELL", 2, drop=("mem_mb",))
         self.case("COULD NOT TELL", 2, health=None)
         self.case("COULD NOT TELL", 2, identity=None)
-        self.case("COULD NOT TELL", 2, node="canonical-1", drop=("build",))
 
     def swap(self, value, level, first):
         keep, self.h["registry-us"] = self.h["registry-us"], value
@@ -249,7 +246,7 @@ class Nodes(Base):
         def refuse(*_a):
             raise OSError
         m.socket = type("S", (), {"create_connection": staticmethod(refuse)})
-        self.assertEqual(m.public("canonical-1"), {"net": True, "name": "IncompleteRead", "open": []})
+        self.assertEqual(m.public("canonical-1"), {"build": "IncompleteRead", "net": True, "name": "IncompleteRead", "open": []})
         self.assertEqual(m.public("registry-us"), {"build": "IncompleteRead", "net": True, "open": []})
 
     def test_laptop_offline_is_one_alert(self):
