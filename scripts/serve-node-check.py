@@ -28,12 +28,14 @@ BASE = ops_alert.STATE / "serve-node-check.expected.json"
 SINCE = ops_alert.STATE / "serve-node-check.since.json"
 BUILD = "/v1/builds/ciris-agent/3.0.11?target=python-source-tree"
 ROW = "e19b9e8a596b5bde44b76620b5930cad2d4d9957f0b895d315deb6a99e1bf76e"
-# ssh address, where the build rows are public, public name behind Caddy
+# ssh address, where the build rows are public (None: read on the host), public name behind Caddy
 NODES = {
-    "canonical-1": ("108.61.242.236", "http://108.61.242.236:4243", "lens.ciris-services-1.ai"),
+    "canonical-1": ("108.61.242.236", None, "lens.ciris-services-1.ai"),
     "registry-eu": ("91.99.150.121", "https://eu.registry.ciris-services-1.ai", "eu.registry.ciris-services-1.ai"),
     "registry-us": ("207.148.13.157", "https://us.registry.ciris-services-1.ai", "us.registry.ciris-services-1.ai"),
 }
+# Closed to the internet on purpose since 2026-12-25 (ciris_server_read_api_closed, ciris_status_port_closed).
+CLOSED = {"canonical-1": (4243, 4253)}
 
 REMOTE = r'''
 import json,subprocess,hashlib,os,re,shutil,time
@@ -54,6 +56,8 @@ def g(p):
 if s['Running']:
     with ThreadPoolExecutor(3) as ex: h,f,t=ex.map(g,('/health','/v1/federation/identity','/v1/trust-root'))
     o['health']=(h or {}).get('status')
+    b=g(BUILD) if BUILD else None
+    if isinstance((b or {}).get('rows'),list): o['build']=any(x.get('row_id')==ROW and x.get('stands') and x.get('blob_held') for x in b['rows'])
     o['identity']=hashlib.sha256(json.dumps([f.get('signer_key_id'),f.get('keys_in_use')],sort_keys=True).encode()).hexdigest() if f and f.get('keys_in_use') else None
     o['trust']=None if t is None else {'owner':t.get('owner'),'roots':sorted([x.get('root'),x.get('bundle')] for x in t.get('roots') or []),'counts':[t.get('held'),t.get('statements'),t.get('forks')],'valid':t.get('valid')}
 L=R('docker','logs','--since',str(SINCE or o['now']-660),'ciris-server')
@@ -73,7 +77,7 @@ def host(name, since=None):
            "-o", f"UserKnownHostsFile={KEYS}/serve_known_hosts", "-o", "ConnectTimeout=10", "-o", "ConnectionAttempts=1",
            "-o", "IdentitiesOnly=yes", "-i", str(KEYS / "cirisbridge_ed25519"), f"root@{NODES[name][0]}", "nice python3 -I -"]
     try:
-        r = subprocess.run(cmd, input=f"SINCE={since!r}\n{REMOTE}", capture_output=True, text=True, timeout=110)
+        r = subprocess.run(cmd, input=f"SINCE={since!r}\nBUILD={None if NODES[name][1] else BUILD!r}\nROW={ROW!r}\n{REMOTE}", capture_output=True, text=True, timeout=110)
     except subprocess.TimeoutExpired:
         return {"failed": "no answer within 110 s"}
     if "Host key verification failed" in r.stderr:
@@ -95,18 +99,27 @@ def public(name):
     """What the outside sees. build: True, False or the failure; cert: days, or the failure."""
     _, url, dns = NODES[name]
     out = {}
-    try:
-        with fetch(url + BUILD) as r:
-            out["build"] = any(x.get("row_id") == ROW and x.get("stands") and x.get("blob_held") for x in json.load(r)["rows"])
-    except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
-        out["build"] = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
-        out["net"] = not isinstance(e, urllib.error.HTTPError)
-    if dns not in url:
+    if url:
+        try:
+            with fetch(url + BUILD) as r:
+                out["build"] = any(x.get("row_id") == ROW and x.get("stands") and x.get("blob_held") for x in json.load(r)["rows"])
+        except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
+            out["build"] = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            out["net"] = not isinstance(e, urllib.error.HTTPError)
+    else:
         try:
             with fetch(f"https://{dns}/v1/identity") as r:
                 out["name"] = r.status == 200
         except (OSError, http.client.HTTPException) as e:
             out["name"] = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            out["net"] = not isinstance(e, urllib.error.HTTPError)
+    out["open"] = []
+    for port in CLOSED.get(name, ()):
+        try:
+            socket.create_connection((NODES[name][0], port), 5).close()
+            out["open"].append(port)
+        except OSError:
+            pass
     try:
         with socket.create_connection((dns, 443), 15) as c, ssl.create_default_context().wrap_socket(c, server_hostname=dns) as t:
             out["cert_days"] = (ssl.cert_time_to_seconds(t.getpeercert()["notAfter"]) - time.time()) / 86400
@@ -121,8 +134,12 @@ def judge(n, d, q, e, F, events):
     def put(key, good, text, runs=2, mark=None):
         F[f"{n} {key}"] = finding("unknown" if good is None else "ok" if good else "bad", text, runs, mark)
 
-    b = q["build"]
-    if b == "HTTP 429":  # up, but our own address has used up its allowance (CIRISServer#1133): told only after two days
+    b = q.get("build", d.get("build"))
+    if n in CLOSED:
+        put("closed ports", not q["open"], f"open to the internet: {', '.join(map(str, q['open'])) or 'none'}")
+        if d.get("running"):
+            put("build row", b, "no reading" if b is None else "stands" if b else "missing or not standing")
+    elif b == "HTTP 429":  # up, but our own address has used up its allowance (CIRISServer#1133): told only after two days
         put("public", None, "answers, but refuses this address for asking too often, so the build row can't be read from here", runs=300)
     else:
         put("public", b is True, "public address answers, build row stands" if b is True else

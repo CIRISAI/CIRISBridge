@@ -2,6 +2,9 @@
 # TLS termination for CIRISBridge services
 
 {
+{% if caddy_oauth_guard | default(true) %}
+    order error first
+{% endif %}
     email {{ caddy_email }}
     acme_ca https://acme-v02.api.letsencrypt.org/directory
 
@@ -12,6 +15,19 @@
     }
 }
 
+{% if caddy_oauth_guard | default(true) %}
+# >>> bridge-guard (temporary, Eric 2026-12-25; remove once the nodes are updated)
+(oauth_guard) {
+    @oauth_write {
+        not method GET HEAD OPTIONS
+        path_regexp (?is)/+auth/+oauth/+(.*/)?providers
+    }
+    error @oauth_write 403
+}
+# <<< bridge-guard
+
+
+{% endif %}
 # LiteLLM serves its admin API, admin UI, SSO login and OpenAPI docs on the
 # same port as the client API. None of that is for external parties, so only
 # the routes CIRIS clients call reach it and everything else is a plain 404
@@ -110,6 +126,9 @@ agents.{{ dns_soa }} {
 }
 # CIRISLens - Observability (US node only)
 lens.{{ dns_soa }} {
+{% if caddy_oauth_guard | default(true) %}
+    import oauth_guard
+{% endif %}
     # ── CIRISServer (Node A, v0.5.0) — zero-env CLI-flag boot ─────────────
     # See ../../CIRISServer/FSD/BRIDGE_UPGRADE_v0.5.0.md. Hostname kept; endpoint
     # surface = frozen 7 read endpoints + /v1/identity + HTTP trace ingest.
