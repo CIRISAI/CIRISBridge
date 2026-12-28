@@ -39,3 +39,8 @@ ciris_status_fresh: false
 # went schema 137 -> 143 on v0.3.75). Without a snapshot those are
 # unrecoverable — there is no version pin that walks a schema backwards.
 ciris_status_bak_retain: 2
+
+# TCP 4253 closed to the internet (Eric, 2026-12-25); /status on the web
+# address still works. Keep it closed until the status node carries a
+# ciris-server of 0.7.10 or later.
+ciris_status_port_closed: true

@@ -89,6 +89,40 @@
         mode: "0644"
       notify: Restart CIRISStatus
 
+    # Docker-published ports bypass ufw, so the port is closed in DOCKER-USER by
+    # a unit that follows docker.service (since 2026-12-25).
+    - name: Install the unit that closes TCP 4253 to the internet
+      ansible.builtin.copy:
+        src: ciris-close-status-port.service
+        dest: /etc/systemd/system/ciris-close-status-port.service
+        owner: root
+        group: root
+        mode: "0644"
+      when: ciris_status_port_closed | bool
+
+    - name: Close TCP 4253 to the internet
+      ansible.builtin.systemd:
+        name: ciris-close-status-port.service
+        daemon_reload: true
+        enabled: true
+        state: started
+      when: ciris_status_port_closed | bool
+
+    - name: Look for the unit that closes TCP 4253
+      ansible.builtin.stat:
+        path: /etc/systemd/system/ciris-close-status-port.service
+      register: ciris_status_close_unit
+
+    # Stopping the unit removes its rule.
+    - name: Open TCP 4253 again when that is asked for
+      ansible.builtin.systemd:
+        name: ciris-close-status-port.service
+        enabled: false
+        state: stopped
+      when:
+        - not (ciris_status_port_closed | bool)
+        - ciris_status_close_unit.stat.exists
+
     - name: Start CIRISStatus
       community.docker.docker_compose_v2:
         project_src: "{{ ciris_status_build_dir }}"

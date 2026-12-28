@@ -1,0 +1,11 @@
+[Unit]
+Description=Close the status node port 4253 to the internet; the web address still works (temporary, Eric 2026-12-25)
+After=docker.service
+PartOf=docker.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -w -C DOCKER-USER -i enp1s0 -p tcp -m conntrack --ctorigdstport 4253 --ctdir ORIGINAL -j DROP 2>/dev/null || iptables -w -I DOCKER-USER 1 -i enp1s0 -p tcp -m conntrack --ctorigdstport 4253 --ctdir ORIGINAL -j DROP'
+ExecStop=/bin/sh -c 'iptables -w -D DOCKER-USER -i enp1s0 -p tcp -m conntrack --ctorigdstport 4253 --ctdir ORIGINAL -j DROP || true'
+[Install]
+WantedBy=multi-user.target docker.service
