@@ -52,7 +52,7 @@
         echo "--- {{ domain }} ---"
 
         # Check cert via SSH to origin server
-        CERT_INFO=$(ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ host.ip }} \
+        CERT_INFO=$(ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ host.ip }} \
           "openssl x509 -in /etc/letsencrypt/live/{{ domain }}/fullchain.pem -noout -dates -subject -issuer 2>/dev/null" 2>/dev/null || echo "ERROR: Cannot read certificate")
 
         if echo "$CERT_INFO" | grep -q "ERROR"; then
@@ -119,18 +119,18 @@
 
     - name: "ROTATE: Install certbot cloudflare plugin"
       ansible.builtin.shell: |
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ primary_host }} \
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ primary_host }} \
           'apt-get update && apt-get install -y certbot python3-certbot-dns-cloudflare 2>&1 | tail -3'
       register: install_result
 
     - name: "ROTATE: Create Cloudflare credentials"
       ansible.builtin.shell: |
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ primary_host }} \
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ primary_host }} \
           'mkdir -p /root/.secrets && chmod 700 /root/.secrets && echo "dns_cloudflare_api_token = {{ cf_token }}" > /root/.secrets/cloudflare.ini && chmod 600 /root/.secrets/cloudflare.ini'
 
     - name: "ROTATE: Request certificate via DNS challenge"
       ansible.builtin.shell: |
-        ssh -o ConnectTimeout=120 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ primary_host }} \
+        ssh -o ConnectTimeout=120 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ primary_host }} \
           'certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.secrets/cloudflare.ini -d {{ domain }} --non-interactive --agree-tos --email {{ email }} 2>&1'
       register: certbot_result
       timeout: 180
@@ -141,7 +141,7 @@
 
     - name: "ROTATE: Verify new certificate"
       ansible.builtin.shell: |
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ primary_host }} \
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ primary_host }} \
           'openssl x509 -in /etc/letsencrypt/live/{{ domain }}/fullchain.pem -noout -dates -subject'
       register: verify_result
 
@@ -171,16 +171,16 @@
     - name: "HTTP: Stop nginx on all hosts"
       ansible.builtin.shell: |
         echo "Stopping nginx on primary {{ primary_host }}..."
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ primary_host }} 'docker stop ciris-nginx 2>/dev/null || true'
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ primary_host }} 'docker stop ciris-nginx 2>/dev/null || true'
         {% for host in secondary_hosts %}
         echo "Stopping nginx on secondary {{ host }}..."
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ host }} 'docker stop ciris-nginx 2>/dev/null || true'
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ host }} 'docker stop ciris-nginx 2>/dev/null || true'
         {% endfor %}
       register: stop_result
 
     - name: "HTTP: Request certificate"
       ansible.builtin.shell: |
-        ssh -o ConnectTimeout=120 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ primary_host }} \
+        ssh -o ConnectTimeout=120 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ primary_host }} \
           'certbot certonly --standalone -d {{ domain }} --non-interactive --agree-tos --email {{ email }} 2>&1'
       register: certbot_result
       timeout: 180
@@ -218,7 +218,7 @@
         trap "rm -rf $TMPDIR" EXIT
 
         echo "Fetching certs from primary ({{ primary_host }})..."
-        scp -o StrictHostKeyChecking=no -i {{ ssh_key }} \
+        scp -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} \
           root@{{ primary_host }}:{{ cert_path }}/{{ domain }}/fullchain.pem \
           root@{{ primary_host }}:{{ cert_path }}/{{ domain }}/privkey.pem \
           $TMPDIR/
@@ -234,13 +234,13 @@
         {% for host in secondary_hosts %}
         echo ""
         echo "Copying to secondary {{ host }}..."
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ host }} \
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ host }} \
           "mkdir -p {{ cert_path }}/{{ domain }}"
-        scp -o StrictHostKeyChecking=no -i {{ ssh_key }} \
+        scp -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} \
           $TMPDIR/fullchain.pem $TMPDIR/privkey.pem \
           root@{{ host }}:{{ cert_path }}/{{ domain }}/
         echo "Verifying on {{ host }}..."
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ host }} \
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ host }} \
           "openssl x509 -in {{ cert_path }}/{{ domain }}/fullchain.pem -noout -dates"
         {% endfor %}
 
@@ -270,7 +270,7 @@
         {% for host in all_hosts %}
         echo ""
         echo "Starting nginx on {{ host }}..."
-        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ host }} \
+        ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ host }} \
           'docker start ciris-nginx && sleep 2 && docker ps --format "{% raw %}{{.Names}}: {{.Status}}{% endraw %}" | grep nginx'
         {% endfor %}
         echo ""
@@ -329,14 +329,14 @@
         TMPDIR=$(mktemp -d)
         trap "rm -rf $TMPDIR" EXIT
 
-        scp -o StrictHostKeyChecking=no -i {{ ssh_key }} \
+        scp -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} \
           root@{{ primary_host }}:/etc/letsencrypt/live/{{ domain }}/fullchain.pem \
           root@{{ primary_host }}:/etc/letsencrypt/live/{{ domain }}/privkey.pem \
           $TMPDIR/
 
         {% for host in secondary_hosts %}
         ssh -o ConnectTimeout=10 -i {{ ssh_key }} root@{{ host }} "mkdir -p /etc/letsencrypt/live/{{ domain }}"
-        scp -o StrictHostKeyChecking=no -i {{ ssh_key }} $TMPDIR/fullchain.pem $TMPDIR/privkey.pem root@{{ host }}:/etc/letsencrypt/live/{{ domain }}/
+        scp -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} $TMPDIR/fullchain.pem $TMPDIR/privkey.pem root@{{ host }}:/etc/letsencrypt/live/{{ domain }}/
         {% endfor %}
       register: distribute_result
 

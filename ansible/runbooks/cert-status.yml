@@ -339,7 +339,7 @@
         echo "--- {{ domain }} ---"
 
         # Check cert via SSH to origin server
-        CERT_INFO=$(ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=no -i {{ ssh_key }} root@{{ host.ip }} \
+        CERT_INFO=$(ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -i {{ ssh_key }} root@{{ host.ip }} \
           "openssl x509 -in /etc/letsencrypt/live/{{ domain }}/fullchain.pem -noout -dates -subject -issuer 2>/dev/null" 2>/dev/null)
 
         if [ -z "$CERT_INFO" ]; then

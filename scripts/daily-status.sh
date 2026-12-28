@@ -104,7 +104,7 @@ PY_EXIT=$?
 # /v1/identity HTTP check RETIRED 2026-08-19: trace shipping moved to CEG/RNS
 # native; the read API (port 4243) is deprioritized when the event channel
 # floods under load. Container liveness is covered by the containers count above.
-SSH_US="ssh -i $HOME/Desktop/ciris_transfer/.ciris_bridge_keys/cirisbridge_ed25519 -o StrictHostKeyChecking=no -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@108.61.242.236"
+SSH_US="ssh -i $HOME/Desktop/ciris_transfer/.ciris_bridge_keys/cirisbridge_ed25519 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@108.61.242.236"
 
 SERVER_UP=$($SSH_US 'docker inspect -f "{{.State.Running}}" ciris-server 2>/dev/null' 2>/dev/null)
 if [ "$SERVER_UP" = "true" ]; then
@@ -132,7 +132,7 @@ else
   warn "conntrack (us): could not read /proc/sys/net/netfilter/nf_conntrack_count"
 fi
 
-SSH_EU="ssh -i $HOME/Desktop/ciris_transfer/.ciris_bridge_keys/cirisbridge_ed25519 -o StrictHostKeyChecking=no -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@46.224.81.217"
+SSH_EU="ssh -i $HOME/Desktop/ciris_transfer/.ciris_bridge_keys/cirisbridge_ed25519 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@46.224.81.217"
 CT_COUNT_EU=$($SSH_EU 'cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null' 2>/dev/null)
 CT_MAX_EU=$($SSH_EU 'cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null' 2>/dev/null)
 if [ -n "$CT_COUNT_EU" ] && [ -n "$CT_MAX_EU" ] && [ "$CT_MAX_EU" -gt 0 ]; then
