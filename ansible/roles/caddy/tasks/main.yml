@@ -21,8 +21,9 @@
     src: Caddyfile.j2
     dest: /opt/ciris/caddy/Caddyfile
     mode: "0644"
-  notify: Restart Caddy
+  notify: Reload Caddy
   when: ciris_environment | default('production') != 'test'
+  tags: [caddy-config]
 
 - name: Copy Caddyfile (test)
   ansible.builtin.template:

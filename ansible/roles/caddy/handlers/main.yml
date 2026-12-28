@@ -3,3 +3,14 @@
   community.docker.docker_compose_v2:
     project_src: /opt/ciris/caddy
     state: restarted
+
+# Without a restart: open connections and the other sites stay up. The file goes
+# in by stdin, because the container keeps the old one when it is replaced on the
+# host. When Caddy refuses the file, the running one stays in force and the play
+# fails; mend the template then, because a restart would read the refused file.
+- name: Reload Caddy
+  ansible.builtin.shell: |
+    set -eu
+    docker exec -i ciris-caddy caddy validate --adapter caddyfile --config /dev/stdin < /opt/ciris/caddy/Caddyfile
+    docker exec -i ciris-caddy caddy reload --adapter caddyfile --config /dev/stdin < /opt/ciris/caddy/Caddyfile
+  changed_when: true
