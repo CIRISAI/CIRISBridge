@@ -2,9 +2,7 @@
 # TLS termination for CIRISBridge services
 
 {
-{% if caddy_oauth_guard | default(true) %}
     order error first
-{% endif %}
     email {{ caddy_email }}
     acme_ca https://acme-v02.api.letsencrypt.org/directory
 
@@ -173,6 +171,11 @@ lens.{{ dns_soa }} {
     # http://<host>:4253/api/v1/debug/* still answers directly, because 4253 must
     # stay open for remote agents' delegation claims. The real fix is gating the
     # route in the image the way 0.5.199 does — filed upstream.
+    # The claim and the other setup routes of Node B are for its host only: claim
+    # through an SSH tunnel. `order error first` runs this before every handle.
+    @status_setup path_regexp (?is)^/+status/+(.*/)?setup(/|$)
+    error @status_setup 404
+
     # More specific matcher than /status/*, so Caddy prefers it.
     handle /status/api/v1/debug/* {
         respond "404 — diagnostics not exposed" 404
