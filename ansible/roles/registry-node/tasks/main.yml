@@ -104,7 +104,7 @@
     # 60 s, as stop_grace_period in the compose file (CIRISServer#1085).
     docker stop -t 60 ciris-server >/dev/null
     echo "stop exit code $(docker inspect -f '{{ '{{' }}.State.ExitCode{{ '}}' }}' ciris-server) (143 clean, 137 forced)"
-    tar -C {{ registry_node_data_dir | dirname }} -cf "$out" {{ registry_node_data_dir | basename }}
+    tar -C {{ registry_node_data_dir | dirname }} --exclude='AuthKey_*.p8' --exclude=fcm_service_account -cf "$out" {{ registry_node_data_dir | basename }}
     chmod 0600 "$out"
     sha256sum "$out" > "$out.sha256"
     echo "$out $(du -h "$out" | cut -f1)"
@@ -146,7 +146,7 @@
     out={{ registry_node_backup_dir }}/registry-node-firstboot-{{ registry_node_key_id }}-$ts.tar
     cd {{ registry_node_build_dir }}
     docker compose stop ciris-server
-    tar -C {{ registry_node_data_dir | dirname }} -cf "$out" {{ registry_node_data_dir | basename }}
+    tar -C {{ registry_node_data_dir | dirname }} --exclude='AuthKey_*.p8' --exclude=fcm_service_account -cf "$out" {{ registry_node_data_dir | basename }}
     chmod 0600 "$out"
     sha256sum "$out" > "$out.sha256"
     docker compose start ciris-server

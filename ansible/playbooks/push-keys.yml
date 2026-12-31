@@ -1,0 +1,106 @@
+---
+# Puts the two push keys (Apple, Google) on a ciris-server node, so that it can
+# wake phones. Needs ciris-server 0.7.12. No restart: the node looks at the
+# folder every minute, and a replaced key is taken the same way.
+#
+#   ansible-playbook -i <inventory> playbooks/push-keys.yml --limit <one node>
+#
+# The keys lie on the controller, encrypted with the Ansible Vault password
+# (push_keys_src). Neither their content nor a diff is ever printed. The
+# registry-node role keeps both files out of its backups.
+- name: Push keys for waking phones
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  vars:
+    push_keys_src: "{{ lookup('env', 'HOME') }}/.ciris_bridge_keys/push"
+    push_keys_home: /data/cirisserver        # the node's home on the host; survives a new container
+    push_keys_container: ciris-server
+    push_keys_min_version: "0.7.12"
+    push_keys_owner: "1000"
+    push_keys_apple: "{{ lookup('fileglob', push_keys_src ~ '/AuthKey_*.p8.vault', wantlist=True) | map('basename') | list | first | default('') }}"
+    push_keys_files:
+      # The node reads Apple's key ID off the file name, so the encrypted file
+      # on the controller is named AuthKey_<key ID>.p8.vault.
+      - {src: "{{ push_keys_apple }}", dest: "{{ push_keys_apple | regex_replace('\\.vault$', '') }}"}
+      - {src: fcm_service_account.json.vault, dest: fcm_service_account}
+  tasks:
+    - name: One node at a time
+      ansible.builtin.assert:
+        that: ansible_play_hosts_all | length == 1
+        fail_msg: "Name one node with --limit: first one, then a test wake to a real phone, then the others."
+
+    - name: Exactly one Apple key is on the controller
+      ansible.builtin.assert:
+        that: lookup('fileglob', push_keys_src ~ '/AuthKey_*.p8.vault', wantlist=True) | length == 1
+        fail_msg: "Expected one AuthKey_<key ID>.p8.vault in the key folder."
+
+    - name: Both encrypted keys are on the controller
+      ansible.builtin.command: grep -q "^\$ANSIBLE_VAULT;" {{ (push_keys_src ~ '/' ~ item.src) | quote }}
+      loop: "{{ push_keys_files }}"
+      loop_control: {label: "{{ item.dest }}"}
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Read the version the node runs
+      ansible.builtin.command: docker exec {{ push_keys_container }} python3 -c "import importlib.metadata as m; print(m.version('ciris-server'))"
+      register: push_keys_version
+      changed_when: false
+      check_mode: false
+      tags: [node]
+
+    - name: The node can use the keys
+      ansible.builtin.assert:
+        that: push_keys_version.stdout is version(push_keys_min_version, '>=')
+        fail_msg: "The node runs {{ push_keys_version.stdout }}; push keys need {{ push_keys_min_version }} or later. Nothing was placed."
+      tags: [node]
+
+    - name: The node's home is there
+      ansible.builtin.stat: {path: "{{ push_keys_home }}/identity"}
+      register: push_keys_identity
+      failed_when: not push_keys_identity.stat.exists
+
+    - name: Folders of the notify module
+      ansible.builtin.file:
+        path: "{{ push_keys_home }}/{{ item }}"
+        state: directory
+        owner: "{{ push_keys_owner }}"
+        group: "{{ push_keys_owner }}"
+        mode: "0700"
+      loop: [modules, modules/notify, modules/notify/secrets]
+
+    - name: Place the keys
+      ansible.builtin.copy:
+        src: "{{ push_keys_src }}/{{ item.src }}"
+        dest: "{{ push_keys_home }}/modules/notify/secrets/{{ item.dest }}"
+        owner: "{{ push_keys_owner }}"
+        group: "{{ push_keys_owner }}"
+        mode: "0600"
+        decrypt: true
+      loop: "{{ push_keys_files }}"
+      loop_control: {label: "{{ item.dest }}"}
+      no_log: true
+      diff: false
+
+    - name: Wait until the node says that Apple and Google take its keys
+      ansible.builtin.shell: |
+        L=$(docker logs --since 10m {{ push_keys_container }} 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -F 'wake: ')
+        for w in "Apple takes this node's key" "Google takes this node's key"; do
+          grep -qF "$w" <<<"$L" || { tail -4 <<<"$L" | cut -c1-300; exit 1; }
+        done
+        grep -F 'this node is a gateway' <<<"$L" | tail -1 | cut -c1-300
+      args: {executable: /bin/bash}
+      register: push_keys_seen
+      retries: 12
+      delay: 15
+      until: push_keys_seen.rc == 0
+      changed_when: false
+      when: not ansible_check_mode
+      tags: [node]
+
+    - name: What the node says
+      ansible.builtin.debug: {var: push_keys_seen.stdout_lines}
+      when: not ansible_check_mode
+      tags: [node]
