@@ -4,7 +4,9 @@
 # Wheel: pip install ciris-server==<version> on python:3.12-slim.
 # Runbook: ../CIRISServer/FSD/LENS_TO_SERVER_MIGRATION.md
 
-ciris_server_version: "0.7.10"
+# 0.7.13 migrates the store one way (V318 to V320): 0.7.10 refuses it afterwards.
+# Back to 0.7.12 on the same store, or to 0.7.10 with the backup made before.
+ciris_server_version: "0.7.13"
 ciris_server_image_tag: "ciris-server:{{ ciris_server_version }}"
 
 # Log filter override. Empty = RUST_LOG unset, so the binary's own EnvFilter
